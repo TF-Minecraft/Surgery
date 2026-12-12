@@ -430,4 +430,18 @@ class SurgeryItemHandlerTest {
         verify(completion).handleSuccess(player);
         verify(ui, times(1)).sendNumberedMessage(player, "condition-treated-incomplete");
     }
+
+    @Test
+    void postDressingMovesReportRemainingStepsUntilComplete() {
+        state.setCured(id, true);
+        when(completion.isSurgerySuccessful(id)).thenReturn(false);
+        when(completion.remainingSteps(id)).thenReturn(List.of("bring the fever down"));
+        click(SurgeryTool.CARBOLIC_ACID);
+        verify(ui).sendNumberedMessage(player, "remaining-steps");
+        verify(completion, never()).handleSuccess(player);
+
+        config.set("skill-fail.base-chance", 1.0);
+        click(SurgeryTool.CARBOLIC_ACID);
+        verify(ui, times(1)).sendNumberedMessage(player, "remaining-steps");
+    }
 }

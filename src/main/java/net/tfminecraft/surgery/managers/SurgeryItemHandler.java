@@ -175,8 +175,16 @@ public class SurgeryItemHandler {
         }
 
         // Check if surgery is complete after this move (if the ailment was already treated)
-        if (stateManager.isCured(playerId) && completionHandler.isSurgerySuccessful(playerId)) {
-            completionHandler.handleSuccess(player);
+        if (stateManager.isCured(playerId)) {
+            if (completionHandler.isSurgerySuccessful(playerId)) {
+                completionHandler.handleSuccess(player);
+            } else if (tool != SurgeryTool.DRESSING && skillFailMsg.isEmpty()) {
+                List<String> remaining = completionHandler.remainingSteps(playerId);
+                if (!remaining.isEmpty()) {
+                    uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("remaining-steps", "&eStill to do: %steps%")
+                        .replace("%steps%", String.join(", ", remaining)));
+                }
+            }
         }
     }
 
