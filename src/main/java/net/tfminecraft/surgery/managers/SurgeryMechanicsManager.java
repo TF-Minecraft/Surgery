@@ -98,33 +98,45 @@ public class SurgeryMechanicsManager {
             }
         }
 
-        // Check if temperature reached instant death threshold
+        // Check if temperature reached instant death threshold.
         // >= because every temperature increase clamps to the threshold, so a
-        // strict > could never fire and the mechanic was dead
+        // strict > could never fire and the mechanic was dead.
+        // Skip when tincture is used so the surgeon can lower a clamped 110.0
+        // fever instead of losing the patient before the tincture takes effect.
         double currentTemp = stateManager.getTemperature(playerId);
         double instantDeathTemp = plugin.getConfig().getDouble("temperature.instant-death-threshold", 110.0);
-        if (currentTemp >= instantDeathTemp) {
+        if (currentTemp >= instantDeathTemp && clickedTool != SurgeryTool.TINCTURE) {
             completionHandler.failSurgery(player, uiUpdater.getMessage("failure-infection"));
             return;
         }
 
-        // Check for consecutive red temperature. Fail after configured turns
+        // Check for consecutive red temperature. Fail after configured turns.
+        // Skip incrementing when tincture is used so the full configured window
+        // can actually be spent cooling the fever.
         double redTempThreshold = plugin.getConfig().getDouble("temperature.red-temp-threshold", 106.0);
         int maxRedTempTurns = plugin.getConfig().getInt("death-timers.red-temp-turns", 2);
         if (currentTemp > redTempThreshold) {
-            int redTempCounter = stateManager.getRedTempCounter(playerId) + 1;
-            stateManager.setRedTempCounter(playerId, redTempCounter);
-            if (redTempCounter > maxRedTempTurns) {
-                completionHandler.failSurgery(player, uiUpdater.getMessage("failure-high-fever"));
-                return;
+            if (clickedTool != SurgeryTool.TINCTURE) {
+                int redTempCounter = stateManager.getRedTempCounter(playerId) + 1;
+                stateManager.setRedTempCounter(playerId, redTempCounter);
+                if (redTempCounter > maxRedTempTurns) {
+                    completionHandler.failSurgery(player, uiUpdater.getMessage("failure-high-fever"));
+                    return;
+                }
             }
         } else {
             stateManager.setRedTempCounter(playerId, 0);
         }
 
-        // Degrade pulse if bleeding
+        // Degrade pulse if bleeding, unless this move directly stops the
+        // bleeding or restores the pulse.
+        boolean treatsBleedingOrPulse = clickedTool == SurgeryTool.SPONGE
+                || (clickedTool == SurgeryTool.ARTERY_FORCEPS && stateManager.getIncisions(playerId) > 0)
+                || clickedTool == SurgeryTool.TRANSFUSION
+                || (clickedTool == SurgeryTool.SUTURE && stateManager.getIncisions(playerId) == 1);
         double pulseDegradationChance = plugin.getConfig().getDouble("pulse.degradation-chance-bleeding", 0.30);
-        if (stateManager.isBleeding(playerId) && ThreadLocalRandom.current().nextDouble() < pulseDegradationChance) {
+        if (stateManager.isBleeding(playerId) && !treatsBleedingOrPulse
+                && ThreadLocalRandom.current().nextDouble() < pulseDegradationChance) {
             String currentPulse = stateManager.getPulse(playerId);
             if (currentPulse.equals("Extremely Weak")) {
                 completionHandler.failSurgery(player, uiUpdater.getMessage("failure-bled-out"));
@@ -136,21 +148,27 @@ public class SurgeryMechanicsManager {
             uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("pulse-weakening"));
         }
 
-        // Check for consecutive Extremely Weak pulse. Fail after configured turns
+        // Check for consecutive Extremely Weak pulse. Fail after configured turns.
+        // Skip incrementing when transfusion is used so the patient can be saved
+        // on the last configured turn.
         String currentPulse = stateManager.getPulse(playerId);
         int maxWeakPulseTurns = plugin.getConfig().getInt("death-timers.weak-pulse-turns", 2);
         if (currentPulse.equals("Extremely Weak")) {
-            int weakCounter = stateManager.getExtremelyWeakCounter(playerId) + 1;
-            stateManager.setExtremelyWeakCounter(playerId, weakCounter);
-            if (weakCounter > maxWeakPulseTurns) {
-                completionHandler.failSurgery(player, uiUpdater.getMessage("failure-weak-pulse"));
-                return;
+            if (clickedTool != SurgeryTool.TRANSFUSION) {
+                int weakCounter = stateManager.getExtremelyWeakCounter(playerId) + 1;
+                stateManager.setExtremelyWeakCounter(playerId, weakCounter);
+                if (weakCounter > maxWeakPulseTurns) {
+                    completionHandler.failSurgery(player, uiUpdater.getMessage("failure-weak-pulse"));
+                    return;
+                }
             }
         } else {
             stateManager.setExtremelyWeakCounter(playerId, 0);
         }
 
-        // Handle temperature rise
+        // Handle temperature rise, unless this move is cleaning/protecting the
+        // site or cooling the fever (otherwise a final carbolic acid click spikes
+        // a green temperature above the success threshold before it can protect).
         String opSite = stateManager.getOperationSite(playerId);
         boolean hasProtection = stateManager.hasAntisepticProtection(playerId);
         boolean isBleeding = stateManager.isBleeding(playerId);
@@ -159,7 +177,9 @@ public class SurgeryMechanicsManager {
 
         boolean shouldRiseTemp = (!opSite.equals("Clean") && (incisions > 0 || isBleeding)) || hasRisingTemp;
 
-        if (shouldRiseTemp && !hasProtection) {
+        if (shouldRiseTemp && !hasProtection
+                && clickedTool != SurgeryTool.CARBOLIC_ACID
+                && clickedTool != SurgeryTool.TINCTURE) {
             double riseRate = plugin.getConfig().getDouble("temperature.rise-rate", 1.8);
             double maxTemp = plugin.getConfig().getDouble("temperature.instant-death-threshold", 110.0);
             double temp = stateManager.getTemperature(playerId) + riseRate;
@@ -177,7 +197,7 @@ public class SurgeryMechanicsManager {
         // Complications only show once the surgeon knows what they are dealing with
         Procedure procedure = stateManager.getProcedure(playerId);
         if (procedure != null && stateManager.isExamined(playerId)) {
-            runComplications(player, menu, playerId, procedure);
+            runComplications(player, menu, playerId, procedure, clickedTool);
         }
     }
 
@@ -206,9 +226,15 @@ public class SurgeryMechanicsManager {
     // ==============================================
     // Runs the procedure's complications
     // ==============================================
-    private void runComplications(Player player, Inventory menu, UUID playerId, Procedure procedure) {
-        // A dressed wound no longer haemorrhages, so the surgery can be finished
-        if (procedure.has(Complication.HAEMORRHAGE) && !stateManager.isCured(playerId)) {
+    private void runComplications(Player player, Inventory menu, UUID playerId, Procedure procedure,
+                                  SurgeryTool clickedTool) {
+        // Once the wound is dressed (or being dressed now), complications stop
+        // so the surgeon can finish closing and stabilizing the patient.
+        if (stateManager.isCured(playerId) || clickedTool == SurgeryTool.DRESSING) {
+            return;
+        }
+
+        if (procedure.has(Complication.HAEMORRHAGE)) {
             // Forces bleeding somewhere between min and max moves since the last
             // sponge or forceps: 50/50 each move once min is reached, guaranteed at max
             int min = plugin.getConfig().getInt("complications.haemorrhage.bleeding-interval-min", 6);

@@ -327,6 +327,70 @@ class SurgeryMechanicsManagerTest {
     }
 
     @Test
+    void shockStopsOnceDressedAndComplicationsSkipTheDressingMove() {
+        procedure(1, 0, 0, Complication.HAEMORRHAGE, Complication.SHOCK);
+        config.set("complications.haemorrhage.bleeding-interval-min", 1);
+        config.set("complications.haemorrhage.bleeding-interval-max", 1);
+        config.set("complications.shock.collapse-chance", 1.0);
+        state.setExamined(id, true);
+        mechanics.processMoveEffects(player, SurgeryTool.DRESSING);
+        assertFalse(state.isBleeding(id));
+        assertEquals("Unconscious", state.getStatus(id));
+        state.setCured(id, true);
+        move();
+        assertEquals("Unconscious", state.getStatus(id));
+        verify(ui, never()).sendNumberedMessage(player, "shock-collapse");
+        verify(ui, never()).sendNumberedMessage(player, "haemorrhage");
+    }
+
+    @Test
+    void tinctureAndCarbolicAcidDoNotFailOrSpikeFeverBeforeTakingEffect() {
+        state.setHasRisingTemp(id, true);
+        state.setOperationSite(id, "Unclean");
+        state.setTemperature(id, 110.0);
+        state.setRedTempCounter(id, 2);
+        mechanics.processMoveEffects(player, SurgeryTool.TINCTURE);
+        verifyNoInteractions(completion);
+        assertEquals(2, state.getRedTempCounter(id));
+        assertEquals(110.0, state.getTemperature(id));
+
+        state.setTemperature(id, 99.0);
+        state.setRedTempCounter(id, 0);
+        mechanics.processMoveEffects(player, SurgeryTool.CARBOLIC_ACID);
+        assertEquals(99.0, state.getTemperature(id));
+        verifyNoInteractions(completion);
+    }
+
+    @Test
+    void bleedingAndPulseRemediesDoNotDieBeforeTakingEffect() {
+        config.set("pulse.degradation-chance-bleeding", 1.0);
+        state.setBleeding(id, true);
+        state.setPulse(id, "Extremely Weak");
+        state.setExtremelyWeakCounter(id, 2);
+        state.setIncisions(id, 1);
+
+        mechanics.processMoveEffects(player, SurgeryTool.TRANSFUSION);
+        assertEquals(2, state.getExtremelyWeakCounter(id));
+        verifyNoInteractions(completion);
+
+        state.setExtremelyWeakCounter(id, 0);
+        mechanics.processMoveEffects(player, SurgeryTool.SPONGE);
+        mechanics.processMoveEffects(player, SurgeryTool.ARTERY_FORCEPS);
+        state.setExtremelyWeakCounter(id, 0);
+        mechanics.processMoveEffects(player, SurgeryTool.SUTURE);
+        verifyNoInteractions(completion);
+
+        state.setIncisions(id, 2);
+        mechanics.processMoveEffects(player, SurgeryTool.SUTURE);
+        verify(completion).failSurgery(player, "failure-bled-out");
+
+        clearInvocations(completion);
+        state.setIncisions(id, 0);
+        mechanics.processMoveEffects(player, SurgeryTool.ARTERY_FORCEPS);
+        verify(completion).failSurgery(player, "failure-bled-out");
+    }
+
+    @Test
     void haemorrhageDoesNotStartBeforeMinimumInterval() {
         procedure(2, 0, 0, Complication.HAEMORRHAGE);
         state.setExamined(id, true);

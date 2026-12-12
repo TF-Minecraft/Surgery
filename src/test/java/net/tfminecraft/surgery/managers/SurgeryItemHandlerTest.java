@@ -430,4 +430,38 @@ class SurgeryItemHandlerTest {
         verify(completion).handleSuccess(player);
         verify(ui, times(1)).sendNumberedMessage(player, "condition-treated-incomplete");
     }
+
+    @Test
+    void postDressingMovesReportRemainingStepsUntilComplete() {
+        state.setCured(id, true);
+        when(completion.isSurgerySuccessful(id)).thenReturn(false);
+        when(completion.remainingSteps(id)).thenReturn(List.of("bring the fever down"));
+        click(SurgeryTool.CARBOLIC_ACID);
+        verify(ui).sendNumberedMessage(player, "remaining-steps");
+        verify(completion, never()).handleSuccess(player);
+
+        config.set("skill-fail.base-chance", 1.0);
+        click(SurgeryTool.CARBOLIC_ACID);
+        verify(ui, times(1)).sendNumberedMessage(player, "remaining-steps");
+    }
+
+    @Test
+    void successfulTransfusionAndTinctureResetTheirDangerCounters() {
+        state.setPulse(id, "Extremely Weak");
+        state.setExtremelyWeakCounter(id, 2);
+        config.set("skill-fail.base-chance", 1.0);
+        click(SurgeryTool.TRANSFUSION);
+        assertEquals(2, state.getExtremelyWeakCounter(id));
+
+        config.set("skill-fail.base-chance", 0.0);
+        click(SurgeryTool.TRANSFUSION);
+        assertEquals("Weak", state.getPulse(id));
+        assertEquals(0, state.getExtremelyWeakCounter(id));
+
+        state.setTemperature(id, 110.0);
+        state.setRedTempCounter(id, 2);
+        click(SurgeryTool.TINCTURE);
+        assertEquals(104.6, state.getTemperature(id), 0.0001);
+        assertEquals(0, state.getRedTempCounter(id));
+    }
 }

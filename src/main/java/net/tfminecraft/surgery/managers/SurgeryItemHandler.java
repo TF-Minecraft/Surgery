@@ -175,8 +175,16 @@ public class SurgeryItemHandler {
         }
 
         // Check if surgery is complete after this move (if the ailment was already treated)
-        if (stateManager.isCured(playerId) && completionHandler.isSurgerySuccessful(playerId)) {
-            completionHandler.handleSuccess(player);
+        if (stateManager.isCured(playerId)) {
+            if (completionHandler.isSurgerySuccessful(playerId)) {
+                completionHandler.handleSuccess(player);
+            } else if (tool != SurgeryTool.DRESSING && skillFailMsg.isEmpty()) {
+                List<String> remaining = completionHandler.remainingSteps(playerId);
+                if (!remaining.isEmpty()) {
+                    uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("remaining-steps", "&eStill to do: %steps%")
+                        .replace("%steps%", String.join(", ", remaining)));
+                }
+            }
         }
     }
 
@@ -310,6 +318,9 @@ public class SurgeryItemHandler {
         double temp = stateManager.getTemperature(playerId) - change;
         temp = Math.max(temp, plugin.getConfig().getDouble("temperature.normal", 98.6));
         stateManager.setTemperature(playerId, temp);
+        if (temp <= plugin.getConfig().getDouble("temperature.red-temp-threshold", 106.0)) {
+            stateManager.setRedTempCounter(playerId, 0);
+        }
         uiUpdater.updateTemperatureBlock(menu, playerId, temp);
         uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("temperature-reduced"));
         return "";
@@ -326,6 +337,7 @@ public class SurgeryItemHandler {
         }
         String newPulse = SurgeryConstants.improvePulse(stateManager.getPulse(playerId));
         stateManager.setPulse(playerId, newPulse);
+        stateManager.setExtremelyWeakCounter(playerId, 0);
         uiUpdater.updatePulseBlock(menu, playerId, newPulse);
         return "";
     }
