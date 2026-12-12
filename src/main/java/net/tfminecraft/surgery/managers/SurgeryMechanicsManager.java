@@ -131,7 +131,7 @@ public class SurgeryMechanicsManager {
         // Degrade pulse if bleeding, unless this move directly stops the
         // bleeding or restores the pulse.
         boolean treatsBleedingOrPulse = clickedTool == SurgeryTool.SPONGE
-                || clickedTool == SurgeryTool.ARTERY_FORCEPS
+                || (clickedTool == SurgeryTool.ARTERY_FORCEPS && stateManager.getIncisions(playerId) > 0)
                 || clickedTool == SurgeryTool.TRANSFUSION
                 || (clickedTool == SurgeryTool.SUTURE && stateManager.getIncisions(playerId) == 1);
         double pulseDegradationChance = plugin.getConfig().getDouble("pulse.degradation-chance-bleeding", 0.30);

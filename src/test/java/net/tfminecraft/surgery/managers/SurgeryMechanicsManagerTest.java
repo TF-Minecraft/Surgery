@@ -383,6 +383,11 @@ class SurgeryMechanicsManagerTest {
         state.setIncisions(id, 2);
         mechanics.processMoveEffects(player, SurgeryTool.SUTURE);
         verify(completion).failSurgery(player, "failure-bled-out");
+
+        clearInvocations(completion);
+        state.setIncisions(id, 0);
+        mechanics.processMoveEffects(player, SurgeryTool.ARTERY_FORCEPS);
+        verify(completion).failSurgery(player, "failure-bled-out");
     }
 
     @Test
