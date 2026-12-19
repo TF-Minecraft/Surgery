@@ -3,9 +3,11 @@ package net.tfminecraft.surgery.managers;
 import net.tfminecraft.surgery.procedures.Ailments;
 import net.tfminecraft.surgery.procedures.Durations;
 import net.tfminecraft.surgery.managers.SurgeryStateManager.Outcome;
+import net.tfminecraft.surgery.util.Texts;
 import net.tfminecraft.tlibs.character.CharacterSession;
 import net.tfminecraft.tlibs.character.CharacterSessionEndEvent.Reason;
 import net.tfminecraft.tlibs.character.Characters;
+import net.tfminecraft.tlibs.feedback.MessageType;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -27,12 +29,10 @@ public class SurgeryCompletionHandler {
 
     private final JavaPlugin plugin;
     private final SurgeryStateManager stateManager;
-    private final SurgeryUIUpdater uiUpdater;
 
     public SurgeryCompletionHandler(JavaPlugin plugin, SurgeryStateManager stateManager, SurgeryUIUpdater uiUpdater) {
         this.plugin = plugin;
         this.stateManager = stateManager;
-        this.uiUpdater = uiUpdater;
     }
 
     // ==============================================
@@ -50,27 +50,27 @@ public class SurgeryCompletionHandler {
     public List<String> remainingSteps(UUID playerId) {
         List<String> steps = new ArrayList<>();
         if (stateManager.getBrokenBones(playerId) != 0 || stateManager.getShatteredBones(playerId) != 0) {
-            steps.add("set the bones");
+            steps.add(Texts.plain("steps.set-bones"));
         }
         if (!stateManager.getPulse(playerId).equals("Strong")) {
-            steps.add("strengthen the pulse");
+            steps.add(Texts.plain("steps.strengthen-pulse"));
         }
         String status = stateManager.getStatus(playerId);
         if (!status.equals("Unconscious")) {
-            steps.add(status.equals("Collapsed") ? "revive the patient" : "keep the patient under");
+            steps.add(Texts.plain(status.equals("Collapsed") ? "steps.revive-patient" : "steps.keep-under"));
         }
         double successThreshold = plugin.getConfig().getDouble("temperature.success-threshold", 100.0);
         if (stateManager.getTemperature(playerId) > successThreshold) {
-            steps.add("bring the fever down");
+            steps.add(Texts.plain("steps.cool-fever"));
         }
         if (!stateManager.getOperationSite(playerId).equals("Clean")) {
-            steps.add("clean the operation site");
+            steps.add(Texts.plain("steps.clean-site"));
         }
         if (stateManager.getIncisions(playerId) != 0) {
-            steps.add("close the incisions");
+            steps.add(Texts.plain("steps.close-incisions"));
         }
         if (stateManager.isBleeding(playerId)) {
-            steps.add("stop the bleeding");
+            steps.add(Texts.plain("steps.stop-bleeding"));
         }
         return steps;
     }
@@ -86,8 +86,8 @@ public class SurgeryCompletionHandler {
                 || !Ailments.cure(patient, outcome.traitId())) {
             closeMenuNextTick(surgeon, outcome, menu);
             if (isCurrent(surgeon, outcome.surgeonSession())) {
-                surgeon.sendMessage(uiUpdater.getMessage("ailment-already-healed")
-                        .replace("%ailment%", ailmentName(outcome)));
+                Texts.send(surgeon, MessageType.WARNING, "ailment-already-healed",
+                        "ailment", ailmentName(outcome));
             }
             return;
         }
@@ -96,17 +96,19 @@ public class SurgeryCompletionHandler {
         closeMenuNextTick(surgeon, outcome, menu);
         if (isCurrent(surgeon, outcome.surgeonSession())) {
             surgeon.playSound(surgeon.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
-            surgeon.sendMessage(uiUpdater.getMessage("surgery-successful"));
-            surgeon.sendMessage(uiUpdater.getMessage("surgery-successful-subtitle")
-                    .replace("%ailment%", ailmentName(outcome)).replace("%patient%", patientName(outcome)));
+            Texts.send(surgeon, MessageType.SUCCESS, "surgery-successful");
+            Texts.send(surgeon, MessageType.SUCCESS, "surgery-successful-subtitle",
+                    "ailment", ailmentName(outcome),
+                    "patient", patientName(outcome));
         }
         if (isCurrent(patient, outcome.patientSession())) {
-            patient.sendMessage(uiUpdater.getMessage("patient-surgery-successful")
-                    .replace("%ailment%", ailmentName(outcome)).replace("%surgeon%", surgeon.getName()));
+            Texts.send(patient, MessageType.SUCCESS, "patient-surgery-successful",
+                    "ailment", ailmentName(outcome),
+                    "surgeon", surgeon.getName());
         }
     }
 
-    public void failSurgery(Player surgeon, String message) {
+    public void failSurgery(Player surgeon, String reasonKey) {
         Outcome outcome = stateManager.finish(surgeon.getUniqueId());
         if (outcome == null) {
             return;
@@ -115,17 +117,17 @@ public class SurgeryCompletionHandler {
         String extra = outcome.operated() ? lengthenHealing(outcome, null) : null;
         executeCompletionCommand(surgeon, outcome, false);
         closeMenuNextTick(surgeon, outcome, menu);
-        reportFailure(surgeon, message, extra);
+        reportFailure(surgeon, reasonKey, extra);
     }
 
     public void handleAbandonment(Player surgeon) {
         if (stateManager.hasOperated(surgeon.getUniqueId())) {
-            failSurgery(surgeon, uiUpdater.getMessage("failure-gave-up"));
+            failSurgery(surgeon, "failure-gave-up");
             return;
         }
         Outcome outcome = stateManager.finish(surgeon.getUniqueId());
         if (outcome != null && isCurrent(surgeon, outcome.surgeonSession())) {
-            surgeon.sendMessage(uiUpdater.getMessage("surgery-cancelled"));
+            Texts.send(surgeon, MessageType.INFO, "surgery-cancelled");
         }
     }
 
@@ -149,7 +151,7 @@ public class SurgeryCompletionHandler {
         }
         // Account-named commands never cross a session-end boundary.
         closeMenuNextTick(surgeon, outcome, menu);
-        reportFailure(surgeon, uiUpdater.getMessage(patientEnded ? "failure-patient-left" : "failure-gave-up"), extra);
+        reportFailure(surgeon, patientEnded ? "failure-patient-left" : "failure-gave-up", extra);
     }
 
     private String lengthenHealing(Outcome outcome, CharacterSession leavingPatient) {
@@ -178,24 +180,24 @@ public class SurgeryCompletionHandler {
         }
         String extra = Durations.formatHours(penalty);
         if (isCurrent(patient, outcome.patientSession())) {
-            patient.sendMessage(uiUpdater.getMessage("patient-surgery-failed")
-                    .replace("%ailment%", ailmentName(outcome))
-                    .replace("%extra%", extra)
-                    .replace("%remaining%", Durations.formatHours(remaining)));
+            Texts.send(patient, MessageType.ERROR, "patient-surgery-failed",
+                    "ailment", ailmentName(outcome),
+                    "extra", extra,
+                    "remaining", Durations.formatHours(remaining));
         }
         return extra;
     }
 
     /** Tells the account, so a physician who switched away or was permakilled still learns the outcome. */
-    private void reportFailure(Player surgeon, String message, String extra) {
+    private void reportFailure(Player surgeon, String reasonKey, String extra) {
         if (!surgeon.isOnline() || Bukkit.getPlayer(surgeon.getUniqueId()) != surgeon) {
             return;
         }
         surgeon.playSound(surgeon.getLocation(), Sound.ENTITY_WITHER_DEATH, 1.0f, 0.8f);
-        surgeon.sendMessage(uiUpdater.getMessage("surgery-failed"));
-        surgeon.sendMessage(message);
+        Texts.send(surgeon, MessageType.ERROR, "surgery-failed");
+        Texts.send(surgeon, MessageType.ERROR, reasonKey);
         if (extra != null) {
-            surgeon.sendMessage(uiUpdater.getMessage("surgery-failed-penalty").replace("%extra%", extra));
+            Texts.send(surgeon, MessageType.INFO, "surgery-failed-penalty", "extra", extra);
         }
     }
 

@@ -8,6 +8,7 @@ import net.tfminecraft.surgery.managers.SurgeryMenuHolder;
 import net.tfminecraft.surgery.managers.SurgeryMenuManager;
 import net.tfminecraft.surgery.listeners.PlayerListener;
 import net.tfminecraft.surgery.commands.SurgeryCommand;
+import net.tfminecraft.surgery.util.Texts;
 
 public class SurgeryPlugin extends JavaPlugin {
 
@@ -18,14 +19,16 @@ public class SurgeryPlugin extends JavaPlugin {
     public void onEnable() {
         try {
             net.tfminecraft.tlibs.character.Characters.available();
+            net.tfminecraft.tlibs.feedback.PluginMessages.class.getName();
         } catch (LinkageError error) {
-            getLogger().severe("Surgery requires TLibs 2.3.0 or newer. Update TLibs and restart the server.");
+            getLogger().severe("Surgery requires TLibs 2.9.0 or newer. Update TLibs and restart the server.");
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
         instance = this;
 
         saveDefaultConfig();
+        Texts.load(this);
 
         // Load surgery items config
         SurgeryItemsConfig itemsConfig = new SurgeryItemsConfig(this);

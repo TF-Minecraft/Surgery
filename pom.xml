@@ -16,7 +16,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <argLine></argLine>
         <rpcharacters.version>2.16.0</rpcharacters.version>
-        <tlibs.version>2.3.0</tlibs.version>
+        <tlibs.version>2.9.0</tlibs.version>
     </properties>
 
     <dependencies>

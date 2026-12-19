@@ -2,6 +2,7 @@ package net.tfminecraft.surgery.managers;
 
 import net.tfminecraft.surgery.TestCharacters;
 import net.tfminecraft.tlibs.character.CharacterSession;
+import net.tfminecraft.tlibs.feedback.MessageType;
 import net.tfminecraft.surgery.procedures.Complication;
 import net.tfminecraft.surgery.procedures.Procedure;
 import net.tfminecraft.tlibs.objects.api.ItemAPI;
@@ -58,8 +59,6 @@ class SurgeryMechanicsManagerTest {
         state.setStatus(id, "Unconscious");
         state.setOperationSite(id, "Clean");
         ui = mock(SurgeryUIUpdater.class);
-        when(ui.getMessage(anyString())).thenAnswer(call -> call.getArgument(0));
-        when(ui.getMessage(anyString(), anyString())).thenAnswer(call -> call.getArgument(0));
         completion = mock(SurgeryCompletionHandler.class);
         api = mock(ItemAPI.class, RETURNS_DEEP_STUBS);
         when(api.getCreator().getItemFromPath(anyString())).thenReturn(new ItemStack(Material.PAPER));
@@ -137,8 +136,8 @@ class SurgeryMechanicsManagerTest {
         assertEquals(4, state.getUnconsciousTimer(id));
         verify(ui).updateStatusBlock(menu, id, "Coming to");
         verify(ui).updateStatusBlock(menu, id, "Awake");
-        verify(ui).sendNumberedMessage(player, "patient-coming-to");
-        verify(ui).sendNumberedMessage(player, "patient-woke-up");
+        verify(ui).sendNumberedMessage(player, MessageType.WARNING, "patient-coming-to");
+        verify(ui).sendNumberedMessage(player, MessageType.INFO, "patient-woke-up");
     }
 
     @Test
@@ -188,7 +187,7 @@ class SurgeryMechanicsManagerTest {
         move();
         assertEquals("Steady", state.getPulse(id));
         verify(ui).updatePulseBlock(menu, id, "Steady");
-        verify(ui).sendNumberedMessage(player, "pulse-weakening");
+        verify(ui).sendNumberedMessage(player, MessageType.INFO, "pulse-weakening");
         state.setPulse(id, "Extremely Weak");
         move();
         verify(completion).failSurgery(player, "failure-bled-out");
@@ -227,7 +226,7 @@ class SurgeryMechanicsManagerTest {
         state.setOperationSite(id, "Unclean");
         move();
         assertFalse(state.hasAntisepticProtection(id));
-        verify(ui).sendNumberedMessage(player, "protection-lost");
+        verify(ui).sendNumberedMessage(player, MessageType.INFO, "protection-lost");
         move();
         assertEquals(100.4, state.getTemperature(id), 0.0001);
     }
@@ -309,8 +308,8 @@ class SurgeryMechanicsManagerTest {
         assertEquals(2, state.getCollapseCountdown(id));
         assertNotNull(menu.getItem(SurgeryTool.ARTERY_FORCEPS.getSlot()));
         assertNotNull(menu.getItem(SurgeryTool.SMELLING_SALTS.getSlot()));
-        verify(ui).sendNumberedMessage(player, "haemorrhage");
-        verify(ui).sendNumberedMessage(player, "shock-collapse");
+        verify(ui).sendNumberedMessage(player, MessageType.INFO, "haemorrhage");
+        verify(ui).sendNumberedMessage(player, MessageType.INFO, "shock-collapse");
     }
 
     @Test
@@ -323,7 +322,7 @@ class SurgeryMechanicsManagerTest {
         move();
         move();
         assertFalse(state.isBleeding(id));
-        verify(ui, never()).sendNumberedMessage(player, "haemorrhage");
+        verify(ui, never()).sendNumberedMessage(player, MessageType.INFO, "haemorrhage");
     }
 
     @Test
@@ -339,8 +338,8 @@ class SurgeryMechanicsManagerTest {
         state.setCured(id, true);
         move();
         assertEquals("Unconscious", state.getStatus(id));
-        verify(ui, never()).sendNumberedMessage(player, "shock-collapse");
-        verify(ui, never()).sendNumberedMessage(player, "haemorrhage");
+        verify(ui, never()).sendNumberedMessage(player, MessageType.INFO, "shock-collapse");
+        verify(ui, never()).sendNumberedMessage(player, MessageType.INFO, "haemorrhage");
     }
 
     @Test
@@ -417,7 +416,7 @@ class SurgeryMechanicsManagerTest {
         mechanics.checkForDressing(player, menu, id, 2);
         assertNotNull(menu.getItem(SurgeryTool.DRESSING.getSlot()));
         mechanics.checkForDressing(player, menu, id, 2);
-        verify(ui, times(1)).sendNumberedMessage(player, "dressing-ready");
+        verify(ui, times(1)).sendNumberedMessage(player, MessageType.SUCCESS, "dressing-ready");
         menu.clear();
         state.setCured(id, true);
         mechanics.checkForDressing(player, menu, id, 2);
@@ -431,7 +430,7 @@ class SurgeryMechanicsManagerTest {
         when(api.getCreator().getItemFromPath(anyString())).thenReturn(null);
         mechanics.checkForDressing(player, menu, id, 1);
         assertNull(menu.getItem(SurgeryTool.DRESSING.getSlot()));
-        verify(ui, never()).sendNumberedMessage(player, "dressing-ready");
+        verify(ui, never()).sendNumberedMessage(player, MessageType.SUCCESS, "dressing-ready");
     }
 
     @Test
@@ -453,8 +452,8 @@ class SurgeryMechanicsManagerTest {
         assertNotNull(menu.getItem(SurgeryTool.SPLINT.getSlot()));
         assertNotNull(menu.getItem(SurgeryTool.SILVER_WIRE.getSlot()));
         mechanics.handleBoneReveal(player, menu, id, 3);
-        verify(ui, times(1)).sendNumberedMessage(player, "discovered-broken-bone");
-        verify(ui, times(1)).sendNumberedMessage(player, "discovered-shattered-bone");
+        verify(ui, times(1)).sendNumberedMessage(player, MessageType.WARNING, "discovered-broken-bone");
+        verify(ui, times(1)).sendNumberedMessage(player, MessageType.WARNING, "discovered-shattered-bone");
     }
 
     @Test

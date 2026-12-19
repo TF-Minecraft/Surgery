@@ -1,16 +1,18 @@
 package net.tfminecraft.surgery.commands;
 
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.tfminecraft.rpcharacters.api.HealingInjuries.HealingInjury;
 import net.tfminecraft.surgery.SurgeryPlugin;
 import net.tfminecraft.surgery.managers.SurgeryMenuManager;
 import net.tfminecraft.surgery.managers.SurgeryRequestManager;
-import net.tfminecraft.surgery.managers.SurgeryUIUpdater;
 import net.tfminecraft.surgery.procedures.Ailments;
 import net.tfminecraft.surgery.procedures.Durations;
+import net.tfminecraft.surgery.util.Texts;
 import net.tfminecraft.tlibs.character.CharacterSession;
 import net.tfminecraft.tlibs.character.Characters;
+import net.tfminecraft.tlibs.feedback.Message;
+import net.tfminecraft.tlibs.feedback.MessageType;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
@@ -26,25 +28,23 @@ public class SurgeryCommand implements TabExecutor {
 
     private final SurgeryMenuManager menuManager;
     private final SurgeryPlugin plugin;
-    private final SurgeryUIUpdater uiUpdater;
     private final SurgeryRequestManager requests;
 
     public SurgeryCommand(SurgeryMenuManager menuManager, SurgeryPlugin plugin) {
         this.menuManager = menuManager;
         this.plugin = plugin;
-        this.uiUpdater = menuManager.getUiUpdater();
         this.requests = menuManager.getRequestManager();
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(uiUpdater.getMessage("command-console", "&cThis command can only be used by players."));
+            Texts.send(sender, MessageType.ERROR, "command-console");
             return true;
         }
 
         if (args.length == 0) {
-            player.sendMessage(uiUpdater.getMessage("command-usage", "&cUsage: /surgery <player> | accept | deny"));
+            Texts.send(player, MessageType.USAGE, "command-usage");
             return true;
         }
 
@@ -62,15 +62,16 @@ public class SurgeryCommand implements TabExecutor {
     // ==============================================
     // Surgeon offers to operate on a patient's worst healing ailment
     // ==============================================
+    @SuppressWarnings("deprecation")
     private void offer(Player surgeon, String patientName) {
         if (!canOperate(surgeon)) {
-            surgeon.sendMessage(uiUpdater.getMessage("command-no-permission"));
+            Texts.send(surgeon, MessageType.ERROR, "command-no-permission");
             return;
         }
 
         Player patient = Bukkit.getPlayerExact(patientName);
         if (patient == null || !patient.isOnline()) {
-            surgeon.sendMessage(uiUpdater.getMessage("command-player-not-found", "&cPlayer not found or not online!"));
+            Texts.send(surgeon, MessageType.ERROR, "command-player-not-found");
             return;
         }
         CharacterSession surgeonSession = Characters.currentSession(surgeon).orElse(null);
@@ -81,13 +82,13 @@ public class SurgeryCommand implements TabExecutor {
 
         HealingInjury ailment = Ailments.mostSevere(patient);
         if (ailment == null) {
-            surgeon.sendMessage(uiUpdater.getMessage("command-no-ailment").replace("%patient%", patient.getName()));
+            Texts.send(surgeon, MessageType.WARNING, "command-no-ailment", "patient", patient.getName());
             return;
         }
 
         long now = System.currentTimeMillis();
         if (requests.pending(patient.getUniqueId(), now) != null) {
-            surgeon.sendMessage(uiUpdater.getMessage("request-already-pending").replace("%patient%", patient.getName()));
+            Texts.send(surgeon, MessageType.ERROR, "request-already-pending", "patient", patient.getName());
             return;
         }
 
@@ -98,49 +99,61 @@ public class SurgeryCommand implements TabExecutor {
         String ailmentName = ChatColor.stripColor(ailment.displayName());
         String penalty = plugin.getConfig().getString("failure-healing-penalty", "12h");
         long penaltyMs = Durations.parseMs(penalty);
-        surgeon.sendMessage(uiUpdater.getMessage("request-sent")
-            .replace("%patient%", patient.getName()).replace("%ailment%", ailmentName));
-        patient.sendMessage(uiUpdater.getMessage("request-received")
-            .replace("%surgeon%", surgeon.getName())
-            .replace("%ailment%", ailmentName)
-            .replace("%remaining%", Durations.formatHours(ailment.remainingMs()))
-            .replace("%extra%", penaltyMs > 0 ? Durations.formatHours(penaltyMs) : penalty)
-            .replace("%seconds%", String.valueOf(timeoutSeconds)));
-        patient.sendMessage(LegacyComponentSerializer.legacySection()
-            .deserialize(uiUpdater.getMessage("request-accept-button"))
-            .clickEvent(ClickEvent.runCommand("/surgery accept"))
-            .append(LegacyComponentSerializer.legacySection().deserialize("  "))
-            .append(LegacyComponentSerializer.legacySection()
-                .deserialize(uiUpdater.getMessage("request-deny-button"))
-                .clickEvent(ClickEvent.runCommand("/surgery deny"))));
+        Texts.send(surgeon, MessageType.INFO, "request-sent",
+                "patient", patient.getName(),
+                "ailment", ailmentName);
+        Texts.send(patient, MessageType.CONFIRM, "request-received",
+                "surgeon", surgeon.getName(),
+                "ailment", ailmentName,
+                "remaining", Durations.formatHours(ailment.remainingMs()),
+                "extra", penaltyMs > 0 ? Durations.formatHours(penaltyMs) : penalty,
+                "seconds", timeoutSeconds);
+        sendConsentButtons(patient);
+    }
+
+    private void sendConsentButtons(Player patient) {
+        Message acceptButton = Texts.get(MessageType.CONFIRM, "request-accept-button");
+        Message denyButton = Texts.get(MessageType.CONFIRM, "request-deny-button");
+        Component accept = acceptButton.isEmpty() ? null
+                : acceptButton.component().clickEvent(ClickEvent.runCommand("/surgery accept"));
+        Component deny = denyButton.isEmpty() ? null
+                : denyButton.component().clickEvent(ClickEvent.runCommand("/surgery deny"));
+        if (accept != null && deny != null) {
+            Texts.send(patient, MessageType.CONFIRM, "request-buttons", "accept", accept, "deny", deny);
+        } else if (accept != null) {
+            Texts.sendComponent(patient, MessageType.CONFIRM, accept);
+        } else if (deny != null) {
+            Texts.sendComponent(patient, MessageType.CONFIRM, deny);
+        }
     }
 
     // ==============================================
     // Patient agrees; the surgeon's operating menu opens
     // ==============================================
+    @SuppressWarnings("deprecation")
     private void accept(Player patient) {
         SurgeryRequestManager.Request request = requests.take(patient.getUniqueId(), System.currentTimeMillis());
         if (request == null) {
-            patient.sendMessage(uiUpdater.getMessage("request-none"));
+            Texts.send(patient, MessageType.DENIED, "request-none");
             return;
         }
         Player surgeon = Bukkit.getPlayer(request.surgeonId());
         if (surgeon == null || !surgeon.isOnline() || !canOperate(surgeon)) {
-            patient.sendMessage(uiUpdater.getMessage("request-surgeon-gone"));
+            Texts.send(patient, MessageType.ERROR, "request-surgeon-gone");
             return;
         }
         if (!checkCanStart(surgeon, patient, request.surgeonSession(), request.patientSession())) {
-            patient.sendMessage(uiUpdater.getMessage("request-cannot-start").replace("%surgeon%", surgeon.getName()));
+            Texts.send(patient, MessageType.ERROR, "request-cannot-start", "surgeon", surgeon.getName());
             return;
         }
         HealingInjury ailment = Ailments.find(patient, request.traitId());
         if (ailment == null) {
-            patient.sendMessage(uiUpdater.getMessage("request-ailment-gone"));
+            Texts.send(patient, MessageType.WARNING, "request-ailment-gone");
             return;
         }
 
-        patient.sendMessage(uiUpdater.getMessage("request-accepted-patient").replace("%surgeon%", surgeon.getName()));
-        surgeon.sendMessage(uiUpdater.getMessage("request-accepted-surgeon").replace("%patient%", patient.getName()));
+        Texts.send(patient, MessageType.SUCCESS, "request-accepted-patient", "surgeon", surgeon.getName());
+        Texts.send(surgeon, MessageType.SUCCESS, "request-accepted-surgeon", "patient", patient.getName());
         menuManager.openSurgeryMenu(surgeon, patient,
             new HealingInjury(ailment.traitId(), ChatColor.stripColor(ailment.displayName()), ailment.remainingMs()));
     }
@@ -148,13 +161,13 @@ public class SurgeryCommand implements TabExecutor {
     private void deny(Player patient) {
         SurgeryRequestManager.Request request = requests.take(patient.getUniqueId(), System.currentTimeMillis());
         if (request == null) {
-            patient.sendMessage(uiUpdater.getMessage("request-none"));
+            Texts.send(patient, MessageType.DENIED, "request-none");
             return;
         }
-        patient.sendMessage(uiUpdater.getMessage("request-denied-patient"));
+        Texts.send(patient, MessageType.INFO, "request-denied-patient");
         Player surgeon = Bukkit.getPlayer(request.surgeonId());
         if (surgeon != null) {
-            surgeon.sendMessage(uiUpdater.getMessage("request-denied-surgeon").replace("%patient%", patient.getName()));
+            Texts.send(surgeon, MessageType.ERROR, "request-denied-surgeon", "patient", patient.getName());
         }
     }
 
@@ -170,35 +183,31 @@ public class SurgeryCommand implements TabExecutor {
                                   CharacterSession surgeonSession, CharacterSession patientSession) {
         if (surgeonSession == null || patientSession == null
                 || !Characters.isCurrent(surgeonSession) || !Characters.isCurrent(patientSession)) {
-            surgeon.sendMessage(uiUpdater.getMessage("command-character-required",
-                "&cBoth characters must be ready before surgery."));
+            Texts.send(surgeon, MessageType.ERROR, "command-character-required");
             return false;
         }
         // Block re-entry: opening a second menu fires the old menu's close event,
         // which fails the surgery and wipes the freshly initialized session
         if (menuManager.getStateManager().hasSession(surgeon.getUniqueId())) {
-            surgeon.sendMessage(uiUpdater.getMessage("command-already-in-surgery",
-                "&cYou are already performing surgery! Close the current menu first."));
+            Texts.send(surgeon, MessageType.ERROR, "command-already-in-surgery");
             return false;
         }
 
         if (patient.getUniqueId().equals(surgeon.getUniqueId())) {
-            surgeon.sendMessage(uiUpdater.getMessage("command-self-surgery", "&cYou cannot perform surgery on yourself!"));
+            Texts.send(surgeon, MessageType.ERROR, "command-self-surgery");
             return false;
         }
 
         // One surgery per patient: a second surgeon opening a menu on the same
         // patient would run two independent surgeries on one body
         if (menuManager.getStateManager().isPatientInSurgery(patient.getUniqueId())) {
-            surgeon.sendMessage(uiUpdater.getMessage("command-patient-in-surgery",
-                "&cThat player is already undergoing surgery!"));
+            Texts.send(surgeon, MessageType.ERROR, "command-patient-in-surgery");
             return false;
         }
 
         // A player mid-operation as a surgeon cannot also be a patient
         if (menuManager.getStateManager().hasSession(patient.getUniqueId())) {
-            surgeon.sendMessage(uiUpdater.getMessage("command-patient-is-operating",
-                "&cThat player is busy performing surgery themselves!"));
+            Texts.send(surgeon, MessageType.ERROR, "command-patient-is-operating");
             return false;
         }
 
@@ -209,8 +218,7 @@ public class SurgeryCommand implements TabExecutor {
             // Trim "5.0" to "5" but keep fractional configs like "7.5"
             String distance = maxDistance == Math.floor(maxDistance)
                 ? String.valueOf((long) maxDistance) : String.valueOf(maxDistance);
-            surgeon.sendMessage(uiUpdater.getMessage("command-too-far", "&cThe patient must be within %distance% blocks of you!")
-                .replace("%distance%", distance));
+            Texts.send(surgeon, MessageType.ERROR, "command-too-far", "distance", distance);
             return false;
         }
         return true;

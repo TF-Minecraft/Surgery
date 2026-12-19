@@ -1,7 +1,11 @@
 package net.tfminecraft.surgery.managers;
 
+import net.kyori.adventure.text.Component;
 import net.tfminecraft.surgery.procedures.Complication;
 import net.tfminecraft.surgery.procedures.Procedure;
+import net.tfminecraft.surgery.util.Texts;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import net.tfminecraft.tlibs.objects.api.ItemAPI;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -16,20 +20,26 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class SurgeryItemHandlerTest {
+    @TempDir Path dataFolder;
     private net.tfminecraft.surgery.TestCharacters identities;
     private final UUID id = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private YamlConfiguration config;
@@ -42,6 +52,7 @@ class SurgeryItemHandlerTest {
     private Player player;
     private PlayerInventory inventory;
     private Inventory menu;
+    private SentMessages sent;
 
     @BeforeEach
     void setUp() {
@@ -54,15 +65,17 @@ class SurgeryItemHandlerTest {
         config.set("pulse.scalpel-decrease-chance", 0.0);
         JavaPlugin plugin = mock(JavaPlugin.class);
         when(plugin.getConfig()).thenReturn(config);
+        when(plugin.getName()).thenReturn("surgery");
+        when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
+        when(plugin.getDataFolder()).thenReturn(dataFolder.toFile());
+        when(plugin.getResource(anyString())).thenAnswer(call -> getClass().getResourceAsStream("/" + call.getArgument(0)));
+        Texts.load(plugin);
+        sent = SentMessages.record();
         state = new SurgeryStateManager();
         state.setStatus(id, "Unconscious");
         state.setOperationSite(id, "Clean");
         state.setAilment(id, "trait", "Ailment", new Procedure("Procedure", 2, 1, 1, Set.of()));
         ui = mock(SurgeryUIUpdater.class);
-        when(ui.getMessage(anyString())).thenAnswer(call -> call.getArgument(0));
-        when(ui.getMessage(anyString(), anyString())).thenAnswer(call -> call.getArgument(0));
-        when(ui.getMessageList(anyString())).thenAnswer(call -> List.of(call.getArgument(0, String.class)));
-        when(ui.createInfoBlock(any(), anyString(), anyString())).thenReturn(new ItemStack(Material.PAPER));
         mechanics = mock(SurgeryMechanicsManager.class);
         completion = mock(SurgeryCompletionHandler.class);
         api = mock(ItemAPI.class, RETURNS_DEEP_STUBS);
@@ -90,6 +103,7 @@ class SurgeryItemHandlerTest {
 
     @AfterEach
     void tearDown() {
+        sent.close();
         identities.close();
         MockBukkit.unmock();
     }
@@ -102,7 +116,7 @@ class SurgeryItemHandlerTest {
         when(inventory.getItem(0)).thenReturn(stock);
         handler.handleItemClick(player, stock, SurgeryTool.SCALPEL.getSlot());
         assertEquals(2, stock.getAmount());
-        verify(completion).failSurgery(eq(player), anyString());
+        verify(completion).failSurgery(player, "failure-patient-left");
         verifyNoInteractions(mechanics);
     }
 
@@ -131,7 +145,7 @@ class SurgeryItemHandlerTest {
 
         click(SurgeryTool.TINCTURE);
         assertEquals(109.0, state.getTemperature(id), 0.0001);
-        assertEquals("skill-fail-tincture", state.getSkillFail(id));
+        assertFalse(state.getSkillFail(id).isEmpty());
     }
 
     @Test
@@ -171,7 +185,7 @@ class SurgeryItemHandlerTest {
     @Test
     void missingToolReportsErrorWithoutAdvancingTheOperation() {
         handler.handleItemClick(player, new ItemStack(Material.PAPER), SurgeryTool.SUTURE.getSlot());
-        verify(player).sendMessage("item-not-in-inventory");
+        sent.assertSent(player, MessageType.ERROR, "You don't have this instrument in your inventory!");
         verify(player).playSound(any(Location.class), eq(Sound.ENTITY_VILLAGER_NO), eq(1.0f), eq(1.0f));
         verifyNoInteractions(mechanics, completion);
     }
@@ -193,8 +207,8 @@ class SurgeryItemHandlerTest {
         config.set("skill-fail.bleeding-chance", 1.0);
         config.set("skill-fail.with-sponge-chance", 1.0);
         click(tool);
-        assertEquals("skill-fail-" + tool.getConfigKey(), state.getSkillFail(id));
-        assertNotNull(menu.getItem(SurgeryConstants.SLOT_SKILL_FAIL));
+        assertFalse(state.getSkillFail(id).isEmpty());
+        verify(ui).updateSkillFailBlock(eq(menu), any(Component.class), eq(true));
         verify(player).playSound(any(Location.class), eq(Sound.ENTITY_ITEM_BREAK), eq(1.0f), eq(1.0f));
         verify(player, never()).playSound(any(Location.class), eq(Sound.ENTITY_PLAYER_LEVELUP), anyFloat(), anyFloat());
         switch (tool) {
@@ -203,21 +217,23 @@ class SurgeryItemHandlerTest {
             case TRANSFUSION -> assertEquals("Unsanitary", state.getOperationSite(id));
             case SILVER_WIRE, SPLINT -> {
                 assertTrue(state.isBleeding(id));
-                verify(ui).sendNumberedMessage(player, "bleeding-warning");
+                verify(ui).sendNumberedMessage(player, MessageType.INFO, "bleeding-warning");
             }
             default -> assertFalse(state.isCured(id));
         }
     }
 
     @Test
-    void absentAndEmptySkillFailureListsUseFallbackText() {
+    void absentAndEmptySkillFailureListsUseFallbackText() throws IOException {
         config.set("skill-fail.base-chance", 1.0);
-        when(ui.getMessageList(anyString())).thenReturn(null);
-        handler.initialize();
+        Files.writeString(dataFolder.resolve("messages.yml"), "skill-fail-sponge: \"\"\n");
+        Texts.reload();
         click(SurgeryTool.SPONGE);
         assertEquals("Something went wrong!", state.getSkillFail(id));
-        when(ui.getMessageList(anyString())).thenReturn(List.of());
-        handler.initialize();
+
+        Files.writeString(dataFolder.resolve("messages.yml"),
+                "skill-fail-sponge:\n  - \"   \"\nskill-fail-default: \"\"\n");
+        Texts.reload();
         click(SurgeryTool.SPONGE);
         assertEquals("Something went wrong!", state.getSkillFail(id));
     }
@@ -257,7 +273,7 @@ class SurgeryItemHandlerTest {
         state.setTemperature(id, 108.0);
         click(SurgeryTool.STETHOSCOPE);
         assertEquals(108.0, state.getTemperature(id));
-        verify(ui, times(2)).sendNumberedMessage(player, "sepsis-found");
+        verify(ui, times(2)).sendNumberedMessage(player, MessageType.INFO, "sepsis-found");
     }
 
     @Test
@@ -299,7 +315,7 @@ class SurgeryItemHandlerTest {
         state.setTemperature(id, 100.0);
         click(SurgeryTool.TINCTURE);
         assertEquals(98.6, state.getTemperature(id));
-        verify(ui).sendNumberedMessage(player, "temperature-reduced");
+        verify(ui).sendNumberedMessage(player, MessageType.SUCCESS, "temperature-reduced");
         config.set("skill-fail.base-chance", 1.0);
         state.setTemperature(id, 109.0);
         click(SurgeryTool.TINCTURE);
@@ -316,7 +332,7 @@ class SurgeryItemHandlerTest {
         click(SurgeryTool.CARBOLIC_ACID);
         assertEquals("Clean", state.getOperationSite(id));
         assertTrue(state.hasAntisepticProtection(id));
-        verify(ui).sendNumberedMessage(player, "operation-clean");
+        verify(ui).sendNumberedMessage(player, MessageType.SUCCESS, "operation-clean");
     }
 
     @Test
@@ -346,7 +362,7 @@ class SurgeryItemHandlerTest {
         click(SurgeryTool.CHLOROFORM);
         assertNotEquals(original, state.getOperationId(id));
         assertEquals("Replacement state", state.getSkillFail(id));
-        verify(ui, never()).createInfoBlock(any(), anyString(), anyString());
+        verify(ui, never()).updateSkillFailBlock(any(), any(), anyBoolean());
         verify(completion, never()).handleSuccess(any());
     }
 
@@ -357,7 +373,7 @@ class SurgeryItemHandlerTest {
         click(SurgeryTool.CHLOROFORM);
         verify(completion).failSurgery(player, "failure-anesthetic-misuse");
         assertFalse(state.hasSession(id));
-        verify(ui, never()).createInfoBlock(any(), anyString(), anyString());
+        verify(ui, never()).updateSkillFailBlock(any(), any(), anyBoolean());
         verify(player, never()).playSound(any(Location.class), eq(Sound.ENTITY_PLAYER_LEVELUP), anyFloat(), anyFloat());
     }
 
@@ -419,16 +435,17 @@ class SurgeryItemHandlerTest {
     @Test
     void dressingTreatsTheConditionAndOnlyCompletesWhenAllChecksPass() {
         menu.setItem(SurgeryTool.DRESSING.getSlot(), new ItemStack(Material.PAPER));
+        when(completion.remainingSteps(id)).thenReturn(List.of("bring the fever down"));
         click(SurgeryTool.DRESSING);
         assertTrue(state.isCured(id));
         assertNull(menu.getItem(SurgeryTool.DRESSING.getSlot()));
-        verify(ui).sendNumberedMessage(player, "condition-treated-incomplete");
-        verify(ui).sendNumberedMessage(player, "remaining-steps");
+        verify(ui).sendNumberedMessage(player, MessageType.WARNING, "condition-treated-incomplete");
+        verify(ui).sendNumberedMessage(player, MessageType.WARNING, "remaining-steps", "steps", "bring the fever down");
         verify(completion, never()).handleSuccess(player);
         when(completion.isSurgerySuccessful(id)).thenReturn(true);
         click(SurgeryTool.DRESSING);
         verify(completion).handleSuccess(player);
-        verify(ui, times(1)).sendNumberedMessage(player, "condition-treated-incomplete");
+        verify(ui, times(1)).sendNumberedMessage(player, MessageType.WARNING, "condition-treated-incomplete");
     }
 
     @Test
@@ -437,12 +454,12 @@ class SurgeryItemHandlerTest {
         when(completion.isSurgerySuccessful(id)).thenReturn(false);
         when(completion.remainingSteps(id)).thenReturn(List.of("bring the fever down"));
         click(SurgeryTool.CARBOLIC_ACID);
-        verify(ui).sendNumberedMessage(player, "remaining-steps");
+        verify(ui).sendNumberedMessage(player, MessageType.WARNING, "remaining-steps", "steps", "bring the fever down");
         verify(completion, never()).handleSuccess(player);
 
         config.set("skill-fail.base-chance", 1.0);
         click(SurgeryTool.CARBOLIC_ACID);
-        verify(ui, times(1)).sendNumberedMessage(player, "remaining-steps");
+        verify(ui, times(1)).sendNumberedMessage(player, MessageType.WARNING, "remaining-steps", "steps", "bring the fever down");
     }
 
     @Test

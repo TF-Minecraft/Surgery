@@ -1,6 +1,11 @@
 package net.tfminecraft.surgery.managers;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.tfminecraft.surgery.procedures.Procedure;
+import net.tfminecraft.surgery.util.Texts;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import net.tfminecraft.tlibs.objects.api.ItemAPI;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -44,6 +49,7 @@ class SurgeryPresentationTest {
         plugin = mock(JavaPlugin.class);
         config = new YamlConfiguration();
         logger = mock(Logger.class);
+        when(plugin.getName()).thenReturn("surgery");
         when(plugin.getLogger()).thenReturn(logger);
         when(plugin.getDataFolder()).thenReturn(directory.toFile());
         when(plugin.getConfig()).thenReturn(config);
@@ -55,6 +61,7 @@ class SurgeryPresentationTest {
             }
             return null;
         }).when(plugin).saveResource(anyString(), eq(false));
+        Texts.load(plugin);
         state = new SurgeryStateManager();
     }
 
@@ -129,19 +136,14 @@ class SurgeryPresentationTest {
 
     @Test
     void messagesAndInfoBlocksShowTheCurrentState() throws Exception {
+        PlainTextComponentSerializer plain = PlainTextComponentSerializer.plainText();
         SurgeryUIUpdater ui = new SurgeryUIUpdater(plugin, state);
-        assertTrue(Files.exists(directory.resolve("messages.yml")));
-        Files.writeString(directory.resolve("messages.yml"), "hello: '&aHello'\nlist: [one, two]\n");
-        ui = new SurgeryUIUpdater(plugin, state);
-        assertEquals("§aHello", ui.getMessage("hello"));
-        assertEquals("", ui.getMessage("missing"));
-        assertEquals("§cFallback", ui.getMessage("missing", "&cFallback"));
-        assertEquals(List.of("one", "two"), ui.getMessageList("list"));
-        ItemStack info = ui.createInfoBlock(Material.PAPER, "Name", "Description");
-        assertEquals("Name", info.getItemMeta().getDisplayName());
-        assertEquals(List.of("Description"), info.getItemMeta().getLore());
-        assertEquals(Material.AIR, ui.createInfoBlock(Material.AIR, "Name", "Description").getType());
-        assertEquals(Material.AIR, ui.createInfoBlock(Material.AIR, "Name", List.of("Line")).getType());
+        ItemStack info = ui.createInfoBlock(Material.PAPER, Component.text("Name"), Component.text("Description"));
+        assertEquals("Name", plain.serialize(info.getItemMeta().displayName()));
+        assertEquals(List.of("Description"), info.getItemMeta().lore().stream().map(plain::serialize).toList());
+        assertEquals(Material.AIR, ui.createInfoBlock(Material.AIR, Component.text("Name"), Component.text("Description")).getType());
+        assertEquals(Material.AIR, ui.createInfoBlock(Material.AIR, Component.text("Name"), List.of(Component.text("Line"))).getType());
+
         PlayerMock player = server.addPlayer();
         UUID id = player.getUniqueId();
         Inventory menu = server.createInventory(null, 54);
@@ -153,37 +155,76 @@ class SurgeryPresentationTest {
         state.setRevealedShatteredBones(id, 2);
         ui.updateDiagnosisBlock(menu, id);
         assertEquals(Material.YELLOW_CONCRETE, menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS).getType());
-        assertTrue(menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS).getItemMeta().getLore().stream().anyMatch(s -> s.contains("Shattered Bones")));
+        assertTrue(loreLines(menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS), plain).stream()
+                .anyMatch(s -> s.contains("Shattered Bones: 2")));
         state.setCured(id, true);
         ui.updateDiagnosisBlock(menu, id);
         assertEquals(Material.YELLOW_CONCRETE, menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS).getType());
-        assertTrue(menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS).getItemMeta().getLore().contains("§aTreated and dressed"));
-        assertTrue(menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS).getItemMeta().getLore().contains("§eFinish the surgery to close it"));
+        List<String> curedLore = loreLines(menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS), plain);
+        assertTrue(curedLore.contains("Treated and dressed"));
+        assertTrue(curedLore.contains("Finish the surgery to close it"));
         state.setAilment(id, "eye", "Eye", new Procedure("Eye repair", 1, 0, 0, Set.of()));
         ui.updateDiagnosisBlock(menu, id);
-        assertFalse(menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS).getItemMeta().getLore().stream().anyMatch(s -> s.contains("Bones")));
+        assertFalse(loreLines(menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS), plain).stream()
+                .anyMatch(s -> s.contains("Bones")));
         state.setAilment(id, "unknown", "Unknown", null);
         ui.updateDiagnosisBlock(menu, id);
         assertEquals(Material.RED_CONCRETE, menu.getItem(SurgeryConstants.SLOT_DIAGNOSIS).getType());
+
         state.setBleeding(id, true);
         ui.updateIncisionBlock(menu, id, 0);
         assertEquals(Material.RED_CONCRETE, menu.getItem(SurgeryConstants.SLOT_INCISIONS).getType());
-        assertEquals(List.of("§70", "§cThe patient is bleeding"), menu.getItem(SurgeryConstants.SLOT_INCISIONS).getItemMeta().getLore());
+        assertEquals(List.of("0", "The patient is bleeding"), loreLines(menu.getItem(SurgeryConstants.SLOT_INCISIONS), plain));
+
+        Files.writeString(directory.resolve("messages.yml"), "incisions-bleeding: \"\"\nbleeding-warning: \"   \"\n");
+        Texts.reload();
+        ui.updateIncisionBlock(menu, id, 0);
+        assertEquals(List.of("0"), loreLines(menu.getItem(SurgeryConstants.SLOT_INCISIONS), plain));
+
         state.setBleeding(id, false);
         ui.updateIncisionBlock(menu, id, 2);
-        assertEquals(List.of("§72"), menu.getItem(SurgeryConstants.SLOT_INCISIONS).getItemMeta().getLore());
+        assertEquals(List.of("2"), loreLines(menu.getItem(SurgeryConstants.SLOT_INCISIONS), plain));
+
         ui.updateTemperatureBlock(menu, id, 107);
+        for (String site : List.of("Clean", "Not sanitized", "Unclean", "Unsanitary", "CustomSite")) {
+            ui.updateOperationSiteBlock(menu, id, site);
+        }
+        assertEquals(List.of("CustomSite"), loreLines(menu.getItem(SurgeryConstants.SLOT_OPERATION_SITE), plain));
         ui.updateOperationSiteBlock(menu, id, "Clean");
+        for (String status : List.of("Awake", "Unconscious", "Collapsed", "Coming to", "CustomStatus")) {
+            ui.updateStatusBlock(menu, id, status);
+        }
+        assertEquals(List.of("CustomStatus"), loreLines(menu.getItem(SurgeryConstants.SLOT_STATUS), plain));
         ui.updateStatusBlock(menu, id, "Unconscious");
+        for (String pulse : List.of("Strong", "Steady", "Weak", "Extremely Weak", "CustomPulse")) {
+            ui.updatePulseBlock(menu, id, pulse);
+        }
+        assertEquals(List.of("CustomPulse"), loreLines(menu.getItem(SurgeryConstants.SLOT_PULSE), plain));
         ui.updatePulseBlock(menu, id, "Weak");
         assertEquals(Material.YELLOW_CONCRETE, menu.getItem(SurgeryConstants.SLOT_INCISIONS).getType());
         assertEquals(Material.RED_CONCRETE, menu.getItem(SurgeryConstants.SLOT_TEMPERATURE).getType());
         assertEquals(Material.LIME_CONCRETE, menu.getItem(SurgeryConstants.SLOT_OPERATION_SITE).getType());
         assertEquals(Material.LIME_CONCRETE, menu.getItem(SurgeryConstants.SLOT_STATUS).getType());
         assertEquals(Material.ORANGE_CONCRETE, menu.getItem(SurgeryConstants.SLOT_PULSE).getType());
+
+        ui.updateSkillFailBlock(menu, Component.empty(), false);
+        assertEquals(Material.LIME_CONCRETE, menu.getItem(SurgeryConstants.SLOT_SKILL_FAIL).getType());
+        assertEquals(List.of("Nothing to show here"), loreLines(menu.getItem(SurgeryConstants.SLOT_SKILL_FAIL), plain));
+        ui.updateSkillFailBlock(menu, Component.text("Dropped the sponge"), true);
+        assertEquals(Material.RED_CONCRETE, menu.getItem(SurgeryConstants.SLOT_SKILL_FAIL).getType());
+        assertEquals(List.of("Dropped the sponge"), loreLines(menu.getItem(SurgeryConstants.SLOT_SKILL_FAIL), plain));
+
         state.setMoveCount(id, 2);
-        ui.sendNumberedMessage(player, "Message");
-        assertEquals("§7§l[Move 3] §rMessage", player.nextMessage());
+        try (SentMessages sent = SentMessages.record()) {
+            ui.sendNumberedMessage(player, MessageType.INFO, "bleeding-warning");
+            sent.assertNothingSent();
+            ui.sendNumberedMessage(player, MessageType.SUCCESS, "temperature-reduced");
+            sent.assertSent(player, MessageType.INFO, "[Move 3] The tincture brings the fever down.");
+        }
+    }
+
+    private static List<String> loreLines(ItemStack item, PlainTextComponentSerializer plain) {
+        return item.getItemMeta().lore().stream().map(plain::serialize).toList();
     }
 
     @Test

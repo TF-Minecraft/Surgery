@@ -1,209 +1,197 @@
 package net.tfminecraft.surgery.managers;
 
+import net.kyori.adventure.text.Component;
 import net.tfminecraft.surgery.procedures.Procedure;
-import org.bukkit.ChatColor;
+import net.tfminecraft.surgery.util.Texts;
+import net.tfminecraft.tlibs.feedback.Message;
+import net.tfminecraft.tlibs.feedback.MessageType;
 import org.bukkit.Material;
-import org.bukkit.configuration.file.FileConfiguration;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 // ==============================================
 // Handles all UI updates for the surgery menu
 // ==============================================
 public class SurgeryUIUpdater {
-    
-    private final JavaPlugin plugin;
+
     private final SurgeryStateManager stateManager;
-    private FileConfiguration messages;
-    
+
     public SurgeryUIUpdater(JavaPlugin plugin, SurgeryStateManager stateManager) {
-        this.plugin = plugin;
         this.stateManager = stateManager;
-        loadMessages();
     }
-    
+
     // ==============================================
-    // Loads the messages.yml file
+    // Creates an info block with material, name, and single lore line
     // ==============================================
-    private void loadMessages() {
-        File messagesFile = new File(plugin.getDataFolder(), "messages.yml");
-        if (!messagesFile.exists()) {
-            plugin.saveResource("messages.yml", false);
-        }
-        messages = YamlConfiguration.loadConfiguration(messagesFile);
+    public ItemStack createInfoBlock(Material material, Component name, Component description) {
+        return createInfoBlock(material, name, List.of(description));
     }
-    
+
     // ==============================================
-    // Creates an info block with material, name, and description
+    // Creates an info block with material, name, and lore lines
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
-    public ItemStack createInfoBlock(Material material, String name, String description) {
+    public ItemStack createInfoBlock(Material material, Component name, List<Component> lore) {
         ItemStack block = new ItemStack(material);
         ItemMeta meta = block.getItemMeta();
         if (meta != null) {
-            meta.setDisplayName(name);
-            meta.setLore(java.util.Arrays.asList(description));
+            meta.displayName(name);
+            meta.lore(lore);
             block.setItemMeta(meta);
         }
         return block;
     }
-    
-    // ==============================================
-    // Creates an info block with material, name, and lore list
-    // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
-    public ItemStack createInfoBlock(Material material, String name, java.util.List<String> lore) {
-        ItemStack block = new ItemStack(material);
-        ItemMeta meta = block.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(name);
-            meta.setLore(lore);
-            block.setItemMeta(meta);
-        }
-        return block;
-    }
-    
+
     // ==============================================
     // Updates the incision block
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     public void updateIncisionBlock(Inventory menu, UUID playerId, int incisions) {
         // A bleeding patient turns the block red, since bleeding blocks success too
         boolean bleeding = stateManager.isBleeding(playerId);
         Material incisionColor = bleeding ? Material.RED_CONCRETE : SurgeryConstants.getIncisionColor(incisions);
-        java.util.List<String> lore = new java.util.ArrayList<>();
-        lore.add(ChatColor.GRAY + String.valueOf(incisions));
+        List<Component> lore = new ArrayList<>();
+        lore.add(Texts.item("menu.incisions.count", "count", incisions));
         if (bleeding) {
-            lore.add(getMessage("incisions-bleeding", "&cThe patient is bleeding"));
+            Message warning = Texts.get(MessageType.INFO, "incisions-bleeding");
+            if (!warning.isEmpty()) {
+                lore.add(warning.item());
+            }
         }
-        menu.setItem(SurgeryConstants.SLOT_INCISIONS, createInfoBlock(incisionColor, ChatColor.GOLD + "Incisions", lore));
+        menu.setItem(SurgeryConstants.SLOT_INCISIONS,
+                createInfoBlock(incisionColor, Texts.item("menu.incisions.title"), lore));
     }
-    
+
     // ==============================================
     // Updates the temperature block
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     public void updateTemperatureBlock(Inventory menu, UUID playerId, double temp) {
         Material tempColor = SurgeryConstants.getTemperatureColor(temp);
         String tempDisplay = SurgeryConstants.formatTemperature(temp);
-        ItemStack tempBlock = createInfoBlock(tempColor, ChatColor.GOLD + "Temperature", ChatColor.GRAY + tempDisplay);
+        ItemStack tempBlock = createInfoBlock(tempColor, Texts.item("menu.temperature.title"),
+                Texts.item("menu.value-line", "value", tempDisplay));
         menu.setItem(SurgeryConstants.SLOT_TEMPERATURE, tempBlock);
     }
-    
+
     // ==============================================
     // Updates the operation site block
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     public void updateOperationSiteBlock(Inventory menu, UUID playerId, String status) {
         Material siteColor = SurgeryConstants.getOperationSiteColor(status);
-        ItemStack siteBlock = createInfoBlock(siteColor, ChatColor.GOLD + "Operation Site", ChatColor.GRAY + status);
+        String label = switch (status) {
+            case "Clean" -> Texts.plain("menu.site.clean");
+            case "Not sanitized" -> Texts.plain("menu.site.not-sanitized");
+            case "Unclean" -> Texts.plain("menu.site.unclean");
+            case "Unsanitary" -> Texts.plain("menu.site.unsanitary");
+            default -> status;
+        };
+        ItemStack siteBlock = createInfoBlock(siteColor, Texts.item("menu.operation-site.title"),
+                Texts.item("menu.value-line", "value", label));
         menu.setItem(SurgeryConstants.SLOT_OPERATION_SITE, siteBlock);
     }
-    
+
     // ==============================================
     // Updates the status block
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     public void updateStatusBlock(Inventory menu, UUID playerId, String status) {
         Material statusColor = SurgeryConstants.getStatusColor(status);
-        ItemStack statusBlock = createInfoBlock(statusColor, ChatColor.GOLD + "Status", ChatColor.GRAY + status);
+        String label = switch (status) {
+            case "Awake" -> Texts.plain("menu.status.awake");
+            case "Unconscious" -> Texts.plain("menu.status.unconscious");
+            case "Collapsed" -> Texts.plain("menu.status.collapsed");
+            case "Coming to" -> Texts.plain("menu.status.coming-to");
+            default -> status;
+        };
+        ItemStack statusBlock = createInfoBlock(statusColor, Texts.item("menu.status.title"),
+                Texts.item("menu.value-line", "value", label));
         menu.setItem(SurgeryConstants.SLOT_STATUS, statusBlock);
     }
-    
+
     // ==============================================
     // Updates the pulse block
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     public void updatePulseBlock(Inventory menu, UUID playerId, String pulse) {
         Material pulseColor = SurgeryConstants.getPulseColor(pulse);
-        ItemStack pulseBlock = createInfoBlock(pulseColor, ChatColor.GOLD + "Pulse", ChatColor.GRAY + pulse);
+        String label = switch (pulse) {
+            case "Strong" -> Texts.plain("menu.pulse.strong");
+            case "Steady" -> Texts.plain("menu.pulse.steady");
+            case "Weak" -> Texts.plain("menu.pulse.weak");
+            case "Extremely Weak" -> Texts.plain("menu.pulse.extremely-weak");
+            default -> pulse;
+        };
+        ItemStack pulseBlock = createInfoBlock(pulseColor, Texts.item("menu.pulse.title"),
+                Texts.item("menu.value-line", "value", label));
         menu.setItem(SurgeryConstants.SLOT_PULSE, pulseBlock);
     }
-    
+
+    // ==============================================
+    // Updates the skill fail block
+    // ==============================================
+    public void updateSkillFailBlock(Inventory menu, Component detail, boolean failed) {
+        Material color = failed ? Material.RED_CONCRETE : Material.LIME_CONCRETE;
+        Component lore = failed ? Texts.item("menu.skill-fail.entry", "message", detail)
+                : Texts.item("menu.skill-fail.none");
+        menu.setItem(SurgeryConstants.SLOT_SKILL_FAIL,
+                createInfoBlock(color, Texts.item("menu.skill-fail.title"), lore));
+    }
+
     // ==============================================
     // Updates the diagnosis block
     // Before the stethoscope examination only the patient's complaint is known
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     public void updateDiagnosisBlock(Inventory menu, UUID playerId) {
         String ailment = stateManager.getAilmentName(playerId);
-        java.util.List<String> lore = new java.util.ArrayList<>();
+        List<Component> lore = new ArrayList<>();
         Material color;
 
         Procedure procedure = stateManager.getProcedure(playerId);
         if (!stateManager.isExamined(playerId) || procedure == null) {
             color = Material.RED_CONCRETE;
-            lore.add(ChatColor.GRAY + "Complaint: " + ChatColor.WHITE + ailment);
-            lore.add(ChatColor.GRAY + "Examine the patient with the stethoscope.");
+            lore.add(Texts.item("menu.diagnosis.complaint", "ailment", ailment));
+            lore.add(Texts.item("menu.diagnosis.examine-hint"));
         } else {
             // Stays yellow after the dressing: success closes the menu, so green
             // here only ever meant "dressed" and read as "done"
             color = Material.YELLOW_CONCRETE;
-            lore.add(ChatColor.GRAY + "The patient suffers from " + ChatColor.WHITE + procedure.name());
-            lore.add(ChatColor.GRAY + "Ailment: " + ChatColor.WHITE + ailment);
-            lore.add(ChatColor.GRAY + "Incisions needed: " + ChatColor.WHITE + procedure.requiredIncisions());
+            lore.add(Texts.item("menu.diagnosis.procedure", "procedure", procedure.name()));
+            lore.add(Texts.item("menu.diagnosis.ailment", "ailment", ailment));
+            lore.add(Texts.item("menu.diagnosis.incisions-needed", "count", procedure.requiredIncisions()));
             if (procedure.hasBones()) {
-                lore.add(ChatColor.YELLOW + "Broken Bones: " + ChatColor.GRAY + stateManager.getRevealedBrokenBones(playerId));
-                lore.add(ChatColor.RED + "Shattered Bones: " + ChatColor.GRAY + stateManager.getRevealedShatteredBones(playerId));
+                lore.add(Texts.item("menu.diagnosis.broken-bones", "count", stateManager.getRevealedBrokenBones(playerId)));
+                lore.add(Texts.item("menu.diagnosis.shattered-bones", "count", stateManager.getRevealedShatteredBones(playerId)));
             }
             if (stateManager.isCured(playerId)) {
-                lore.add(ChatColor.GREEN + "Treated and dressed");
-                lore.add(ChatColor.YELLOW + "Finish the surgery to close it");
+                lore.add(Texts.item("menu.diagnosis.cured"));
+                lore.add(Texts.item("menu.diagnosis.finish-hint"));
             }
         }
 
-        menu.setItem(SurgeryConstants.SLOT_DIAGNOSIS, createInfoBlock(color, ChatColor.GOLD + "Diagnosis", lore));
+        menu.setItem(SurgeryConstants.SLOT_DIAGNOSIS,
+                createInfoBlock(color, Texts.item("menu.diagnosis.title"), lore));
     }
 
     // ==============================================
-    // Sends a numbered message to the player
+    // Sends a numbered message to the player (never sends an orphan prefix)
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
-    public void sendNumberedMessage(Player player, String message) {
-        UUID playerId = player.getUniqueId();
-        int moveNumber = stateManager.getMoveCount(playerId) + 1;
-        String prefix = ChatColor.GRAY + "" + ChatColor.BOLD + "[Move " + moveNumber + "] " + ChatColor.RESET;
-        player.sendMessage(prefix + message);
-    }
-    
-    // ==============================================
-    // Gets a message from messages.yml and translates color codes
-    // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
-    public String getMessage(String path) {
-        return ChatColor.translateAlternateColorCodes('&', messages.getString(path, ""));
+    public void sendNumberedMessage(Player player, Message message) {
+        if (message.isEmpty() || message.plain().isBlank()) {
+            return;
+        }
+        int moveNumber = stateManager.getMoveCount(player.getUniqueId()) + 1;
+        Texts.send(player, MessageType.INFO, "move-format",
+                "move", moveNumber,
+                "message", message.component());
     }
 
     // ==============================================
-    // Gets a message with a fallback default, translating color codes
+    // Sends a numbered message by key and placeholders
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
-    public String getMessage(String path, String def) {
-        return ChatColor.translateAlternateColorCodes('&', messages.getString(path, def));
-    }
-    
-    // ==============================================
-    // Gets a list of messages from messages.yml
-    // ==============================================
-    public java.util.List<String> getMessageList(String path) {
-        return messages.getStringList(path);
+    public void sendNumberedMessage(Player player, MessageType type, String key, Object... values) {
+        sendNumberedMessage(player, Texts.get(type, key, values));
     }
 }

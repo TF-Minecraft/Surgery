@@ -6,8 +6,11 @@ import net.tfminecraft.surgery.TestCharacters;
 import net.tfminecraft.surgery.procedures.Ailments;
 import net.tfminecraft.surgery.procedures.Durations;
 import net.tfminecraft.surgery.procedures.Procedure;
+import net.tfminecraft.surgery.util.Texts;
 import net.tfminecraft.tlibs.character.CharacterSession;
 import net.tfminecraft.tlibs.character.CharacterSessionEndEvent.Reason;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
 import org.bukkit.command.ConsoleCommandSender;
@@ -21,6 +24,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -28,6 +32,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Modifier;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -38,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class SurgeryCompletionTest {
+    @TempDir Path dataFolder;
     private final UUID surgeonId = UUID.randomUUID(), patientId = UUID.randomUUID();
     private Player surgeon, patient;
     private JavaPlugin plugin;
@@ -52,6 +58,7 @@ class SurgeryCompletionTest {
     private TestCharacters characters;
     private MockedStatic<Bukkit> bukkit;
     private MockedStatic<HealingInjuries> injuries;
+    private SentMessages sent;
     private final List<Runnable> closes = new ArrayList<>();
 
     @BeforeEach
@@ -71,11 +78,15 @@ class SurgeryCompletionTest {
         plugin = mock(JavaPlugin.class);
         config = new YamlConfiguration();
         when(plugin.getConfig()).thenReturn(config);
+        when(plugin.getName()).thenReturn("surgery");
         when(plugin.getLogger()).thenReturn(mock(Logger.class));
+        when(plugin.getDataFolder()).thenReturn(dataFolder.toFile());
+        when(plugin.getResource(anyString())).thenAnswer(call -> getClass().getResourceAsStream("/" + call.getArgument(0)));
         when(plugin.isEnabled()).thenReturn(true);
+        Texts.load(plugin);
+        sent = SentMessages.record();
         state = new SurgeryStateManager();
         ui = mock(SurgeryUIUpdater.class);
-        when(ui.getMessage(anyString())).thenAnswer(c -> c.getArgument(0));
         completion = new SurgeryCompletionHandler(plugin, state, ui);
         scheduler = mock(BukkitScheduler.class);
         when(scheduler.runTask(eq(plugin), any(Runnable.class))).thenAnswer(call -> {
@@ -107,10 +118,23 @@ class SurgeryCompletionTest {
 
     @AfterEach
     void tearDown() {
+        sent.close();
         injuries.close();
         bukkit.close();
         characters.close();
         MockBukkit.unmock();
+    }
+
+    private void assertNoSent(Player target) {
+        assertTrue(sent.all().stream().noneMatch(s -> s.to().equals(target)),
+                () -> "Unexpected messages to " + target.getName() + ": " + sent.all());
+    }
+
+    private long countSent(Player target, MessageType type, String plain) {
+        return sent.all().stream()
+                .filter(s -> s.to().equals(target) && s.message().type() == type
+                        && s.message().plain().equals(plain))
+                .count();
     }
 
     @Test
@@ -178,8 +202,9 @@ class SurgeryCompletionTest {
         injuries.verify(() -> HealingInjuries.cure(patient, "leg"));
         bukkit.verify(() -> Bukkit.dispatchCommand(console, "reward Surgeon Patient Broken leg"));
         assertFalse(state.hasSession(surgeonId));
-        verify(surgeon).sendMessage("surgery-successful");
-        verify(patient).sendMessage("patient-surgery-successful");
+        sent.assertSent(surgeon, MessageType.SUCCESS, "Surgery Successful!");
+        sent.assertSent(surgeon, MessageType.SUCCESS, "You have mended Patient's Broken leg!");
+        sent.assertSent(patient, MessageType.SUCCESS, "Dr. Surgeon has mended your Broken leg.");
         verify(surgeon).playSound(surgeon.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
         verifyDeferredClose();
     }
@@ -187,8 +212,8 @@ class SurgeryCompletionTest {
     @Test
     void missingPatientOrAlreadyHealedAilmentDoesNotRewardSuccess() {
         completion.handleSuccess(surgeon);
-        verify(surgeon).sendMessage("ailment-already-healed");
-        verify(surgeon, never()).sendMessage("surgery-successful");
+        sent.assertSent(surgeon, MessageType.WARNING, "The patient's Broken leg had already healed by the time you finished.");
+        assertEquals(0, countSent(surgeon, MessageType.SUCCESS, "Surgery Successful!"));
         verifyDeferredClose();
         beginOperation("leg", "Leg");
         state.setPatientSession(surgeonId, null);
@@ -213,14 +238,15 @@ class SurgeryCompletionTest {
             effects.add("command");
             return true;
         });
-        completion.failSurgery(surgeon, "failure reason");
+        completion.failSurgery(surgeon, "failure-infection");
         assertEquals(List.of("penalty", "command"), effects);
-        verify(surgeon).sendMessage("failure reason");
-        verify(surgeon).sendMessage("surgery-failed-penalty");
-        verify(patient).sendMessage("patient-surgery-failed");
+        sent.assertSent(surgeon, MessageType.ERROR, "Surgery Failed!");
+        sent.assertSent(surgeon, MessageType.ERROR, "The patient has succumbed to infection.");
+        sent.assertSent(surgeon, MessageType.INFO, "The patient's recovery will take 1h 30m".replace("1h 30m", "2h") + " longer.");
+        sent.assertSent(patient, MessageType.ERROR, "The surgery failed. Your Broken leg will take 2h longer to heal (2h left).");
         assertFalse(state.hasSession(surgeonId));
-        completion.failSurgery(surgeon, "duplicate");
-        verify(surgeon, never()).sendMessage("duplicate");
+        completion.failSurgery(surgeon, "failure-gave-up");
+        assertEquals(0, countSent(surgeon, MessageType.ERROR, "You abandoned the patient mid-operation!"));
         verifyDeferredClose();
     }
 
@@ -229,12 +255,13 @@ class SurgeryCompletionTest {
         state.setOperated(surgeonId, true);
         config.set("failure-healing-penalty", "invalid");
         injuries.when(() -> HealingInjuries.extend(patient, "leg", 43_200_000L)).thenReturn(-1L);
-        completion.failSurgery(surgeon, "failed");
+        completion.failSurgery(surgeon, "failure-infection");
         verify(plugin.getLogger()).warning("Invalid failure-healing-penalty, using 12h");
         injuries.verify(() -> HealingInjuries.extend(patient, "leg", 43_200_000L));
-        verify(surgeon, never()).sendMessage("surgery-failed-penalty");
+        assertTrue(sent.all().stream().noneMatch(s -> s.to().equals(surgeon)
+                && s.message().plain().contains("recovery will take")));
         beginOperation("leg", "Leg");
-        completion.failSurgery(surgeon, "not operated");
+        completion.failSurgery(surgeon, "failure-infection");
         injuries.verifyNoMoreInteractions();
     }
 
@@ -242,15 +269,15 @@ class SurgeryCompletionTest {
     void zeroPenaltyMissingPatientAndMissingTraitAreSafe() {
         state.setOperated(surgeonId, true);
         config.set("failure-healing-penalty", "0h");
-        completion.failSurgery(surgeon, "zero penalty");
+        completion.failSurgery(surgeon, "failure-infection");
         config.set("failure-healing-penalty", "1h");
         beginOperation(null, "Unknown");
         state.setOperated(surgeonId, true);
-        completion.failSurgery(surgeon, "no trait");
+        completion.failSurgery(surgeon, "failure-infection");
         beginOperation("leg", "Leg");
         state.setOperated(surgeonId, true);
         bukkit.when(() -> Bukkit.getPlayer(patientId)).thenReturn(null);
-        completion.failSurgery(surgeon, "no patient");
+        completion.failSurgery(surgeon, "failure-patient-left");
         assertFalse(state.hasSession(surgeonId));
         injuries.verifyNoInteractions();
     }
@@ -259,13 +286,13 @@ class SurgeryCompletionTest {
     void abandonmentBeforeTreatmentCancelsAndAfterTreatmentFails() {
         completion.handleAbandonment(surgeon);
         assertFalse(state.hasSession(surgeonId));
-        verify(surgeon).sendMessage("surgery-cancelled");
+        sent.assertSent(surgeon, MessageType.INFO, "You set down your instruments before operating. No harm done.");
         completion.handleAbandonment(surgeon);
-        verify(surgeon, times(1)).sendMessage("surgery-cancelled");
+        assertEquals(1, countSent(surgeon, MessageType.INFO, "You set down your instruments before operating. No harm done."));
         beginOperation("leg", "Broken leg");
         state.setOperated(surgeonId, true);
         completion.handleAbandonment(surgeon);
-        verify(surgeon).sendMessage("failure-gave-up");
+        sent.assertSent(surgeon, MessageType.ERROR, "You abandoned the patient mid-operation!");
         assertFalse(state.hasSession(surgeonId));
     }
 
@@ -276,11 +303,11 @@ class SurgeryCompletionTest {
         characters.activate(patient, original);
         state.setOperated(surgeonId, true);
         config.set("commands.surgery-failure", "damage %player% 1");
-        completion.failSurgery(surgeon, "failed");
+        completion.failSurgery(surgeon, "failure-infection");
         verifyNoCommand();
         injuries.verifyNoInteractions();
-        verify(surgeon).sendMessage("failed");
-        verify(patient, never()).sendMessage(anyString());
+        sent.assertSent(surgeon, MessageType.ERROR, "The patient has succumbed to infection.");
+        assertNoSent(patient);
         assertFalse(state.hasSession(surgeonId));
     }
 
@@ -308,8 +335,8 @@ class SurgeryCompletionTest {
         completion.handleAbandonment(surgeon);
         verifyNoCommand();
         injuries.verify(() -> HealingInjuries.extend(patient, "leg", 3_600_000L));
-        verify(patient).sendMessage("patient-surgery-failed");
-        verify(surgeon).sendMessage("failure-gave-up");
+        sent.assertSent(patient, MessageType.ERROR, "The surgery failed. Your Broken leg will take 1h longer to heal (1h left).");
+        sent.assertSent(surgeon, MessageType.ERROR, "You abandoned the patient mid-operation!");
         assertTrue(closes.isEmpty());
     }
 
@@ -318,7 +345,7 @@ class SurgeryCompletionTest {
         state.setOperated(surgeonId, true);
         config.set("commands.surgery-failure", "damage %player% 1");
         characters.unregister();
-        completion.failSurgery(surgeon, "provider gone");
+        completion.failSurgery(surgeon, "failure-infection");
         assertFalse(state.hasSession(surgeonId));
         injuries.verifyNoInteractions();
         verifyNoCommand();
@@ -339,7 +366,7 @@ class SurgeryCompletionTest {
         injuries.verify(() -> HealingInjuries.extend(patient, "leg", 3_600_000L));
         verifyNoCommand();
         assertFalse(state.hasSession(surgeonId));
-        verify(patient, never()).sendMessage(anyString());
+        assertNoSent(patient);
         verifyDeferredClose();
     }
 
@@ -354,8 +381,9 @@ class SurgeryCompletionTest {
         assertFalse(state.hasSession(surgeonId));
         if (reason == Reason.SHUTDOWN) {
             assertTrue(closes.isEmpty());
-            verify(surgeon, never()).sendMessage(anyString());
+            assertNoSent(surgeon);
         } else {
+            sent.assertSent(surgeon, MessageType.ERROR, "The patient is no longer on the operating table!");
             verifyDeferredClose();
         }
     }
@@ -375,12 +403,12 @@ class SurgeryCompletionTest {
         verifyNoCommand();
         assertFalse(state.hasSession(surgeonId));
         if (reason == Reason.SHUTDOWN) {
-            verify(surgeon, never()).sendMessage(anyString());
+            assertNoSent(surgeon);
         } else {
             // The physician's own session has ended, but the account still hears why.
-            verify(surgeon).sendMessage("surgery-failed");
-            verify(surgeon).sendMessage("failure-gave-up");
-            verify(surgeon).sendMessage("surgery-failed-penalty");
+            sent.assertSent(surgeon, MessageType.ERROR, "Surgery Failed!");
+            sent.assertSent(surgeon, MessageType.ERROR, "You abandoned the patient mid-operation!");
+            sent.assertSent(surgeon, MessageType.INFO, "The patient's recovery will take 1h longer.");
         }
         assertTrue(closes.isEmpty());
     }
@@ -394,8 +422,8 @@ class SurgeryCompletionTest {
         when(surgeon.isOnline()).thenReturn(true);
         beginOperation("leg", "Broken leg");
         bukkit.when(() -> Bukkit.getPlayer(surgeonId)).thenReturn(mock(Player.class));
-        completion.failSurgery(surgeon, "stale player");
-        verify(surgeon, never()).sendMessage(anyString());
+        completion.failSurgery(surgeon, "failure-patient-left");
+        assertNoSent(surgeon);
     }
 
     @ParameterizedTest
@@ -457,15 +485,15 @@ class SurgeryCompletionTest {
         });
         bukkit.when(() -> Bukkit.dispatchCommand(console, "penalty Patient Broken leg")).thenAnswer(call -> {
             effects.add("command");
-            completion.failSurgery(surgeon, "duplicate");
+            completion.failSurgery(surgeon, "failure-gave-up");
             beginOperation("arm", "Broken arm");
             return true;
         });
-        completion.failSurgery(surgeon, "failed");
+        completion.failSurgery(surgeon, "failure-infection");
         assertEquals(List.of("penalty", "command"), effects);
         injuries.verify(() -> HealingInjuries.extend(patient, "leg", 3_600_000L));
         assertEquals("arm", state.getTraitId(surgeonId));
-        verify(surgeon, never()).sendMessage("duplicate");
+        assertEquals(0, countSent(surgeon, MessageType.ERROR, "You abandoned the patient mid-operation!"));
         closes.removeFirst().run();
         verify(surgeon, never()).closeInventory();
         assertTrue(state.hasSession(surgeonId));
@@ -477,14 +505,14 @@ class SurgeryCompletionTest {
         config.set("failure-healing-penalty", "1h");
         config.set("commands.surgery-failure", "damage %player% 1");
         injuries.when(() -> HealingInjuries.extend(patient, "leg", 3_600_000L)).thenAnswer(call -> {
-            completion.failSurgery(surgeon, "duplicate");
+            completion.failSurgery(surgeon, "failure-gave-up");
             characters.activate(patient);
             return 3_600_000L;
         });
-        completion.failSurgery(surgeon, "failed");
+        completion.failSurgery(surgeon, "failure-infection");
         injuries.verify(() -> HealingInjuries.extend(patient, "leg", 3_600_000L));
         verifyNoCommand();
-        verify(patient, never()).sendMessage(anyString());
+        assertNoSent(patient);
     }
 
     @ParameterizedTest
@@ -502,7 +530,7 @@ class SurgeryCompletionTest {
             case "offline" -> when(surgeon.isOnline()).thenReturn(false);
             case "reconnect" -> bukkit.when(() -> Bukkit.getPlayer(surgeonId)).thenReturn(mock(Player.class));
             case "new-menu" -> {
-                Inventory other = Bukkit.createInventory(null, 9, "Other menu");
+                Inventory other = Bukkit.createInventory(null, 9);
                 when(view.getTopInventory()).thenReturn(other);
             }
             case "disabled" -> when(plugin.isEnabled()).thenReturn(false);
@@ -516,11 +544,11 @@ class SurgeryCompletionTest {
     void unrelatedMenuAndDisabledPluginDoNotScheduleAClosure() {
         Inventory unrelated = new SurgeryMenuHolder(surgeonId, state.getOperationId(surgeonId) + 1).getInventory();
         when(view.getTopInventory()).thenReturn(unrelated);
-        completion.failSurgery(surgeon, "failed");
+        completion.failSurgery(surgeon, "failure-infection");
         assertTrue(closes.isEmpty());
         beginOperation("leg", "Leg");
         when(plugin.isEnabled()).thenReturn(false);
-        completion.failSurgery(surgeon, "disabled");
+        completion.failSurgery(surgeon, "failure-infection");
         assertTrue(closes.isEmpty());
     }
 

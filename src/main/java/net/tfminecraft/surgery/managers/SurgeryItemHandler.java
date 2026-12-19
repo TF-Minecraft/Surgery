@@ -1,19 +1,20 @@
 package net.tfminecraft.surgery.managers;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.tfminecraft.surgery.procedures.Complication;
 import net.tfminecraft.surgery.procedures.Procedure;
+import net.tfminecraft.surgery.util.Texts;
+import net.tfminecraft.tlibs.feedback.Message;
+import net.tfminecraft.tlibs.feedback.MessageType;
 import net.tfminecraft.tlibs.objects.api.ItemAPI;
-import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -22,6 +23,8 @@ import java.util.concurrent.ThreadLocalRandom;
 // ==============================================
 public class SurgeryItemHandler {
 
+    private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
+
     private final JavaPlugin plugin;
     private final ItemAPI api;
     private final SurgeryStateManager stateManager;
@@ -29,9 +32,6 @@ public class SurgeryItemHandler {
     private final SurgeryMechanicsManager mechanicsManager;
     private final SurgeryCompletionHandler completionHandler;
     private final SurgeryItemsConfig itemsConfig;
-
-    // Skill fail message lists, one per tool
-    private final Map<SurgeryTool, List<String>> skillFailMessages = new EnumMap<>(SurgeryTool.class);
 
     public SurgeryItemHandler(JavaPlugin plugin, ItemAPI api, SurgeryStateManager stateManager,
                               SurgeryUIUpdater uiUpdater, SurgeryMechanicsManager mechanicsManager,
@@ -46,19 +46,15 @@ public class SurgeryItemHandler {
     }
 
     // ==============================================
-    // Initializes skill fail messages from messages.yml
+    // Kept for lifecycle compatibility; skill fail lines are read dynamically via Texts
     // ==============================================
     public void initialize() {
-        for (SurgeryTool tool : SurgeryTool.values()) {
-            skillFailMessages.put(tool, uiUpdater.getMessageList("skill-fail-" + tool.getConfigKey()));
-        }
+        // Texts loads messages.yml during plugin enable and serves overrides dynamically.
     }
 
     // ==============================================
     // Handles clicking on a surgery menu item
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     public void handleItemClick(Player player, ItemStack clickedItem, int slot) {
         if (clickedItem == null || clickedItem.getType().isAir()) {
             return;
@@ -72,8 +68,7 @@ public class SurgeryItemHandler {
 
         UUID playerId = player.getUniqueId();
         if (!stateManager.isCurrent(playerId)) {
-            completionHandler.failSurgery(player, uiUpdater.getMessage("failure-patient-left",
-                    "&cThe patient is no longer on the operating table!"));
+            completionHandler.failSurgery(player, "failure-patient-left");
             return;
         }
         long operation = stateManager.getOperationId(playerId);
@@ -81,7 +76,7 @@ public class SurgeryItemHandler {
         // Special check for scalpel - cannot be used when patient is awake
         if (tool == SurgeryTool.SCALPEL && stateManager.getStatus(playerId).equals("Awake")) {
             stateManager.setOperated(playerId, true);
-            completionHandler.failSurgery(player, uiUpdater.getMessage("failure-stabbed-awake"));
+            completionHandler.failSurgery(player, "failure-stabbed-awake");
             return;
         }
 
@@ -111,8 +106,8 @@ public class SurgeryItemHandler {
                 player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, 1.0f);
             }
         } else {
-            // Player doesn't have the item - show error message
-            player.sendMessage(uiUpdater.getMessage("item-not-in-inventory"));
+            // Player doesn't have the item - show error in chat (menu covers action bar)
+            Texts.send(player, MessageType.ERROR, "item-not-in-inventory");
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 1.0f, 1.0f);
         }
     }
@@ -120,8 +115,6 @@ public class SurgeryItemHandler {
     // ==============================================
     // Updates the menu when specific items are clicked
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
     private void updateMenu(Player player, SurgeryTool tool) {
         Inventory menu = player.getOpenInventory().getTopInventory();
         UUID playerId = player.getUniqueId();
@@ -132,7 +125,7 @@ public class SurgeryItemHandler {
         // A successful sponge below can then protect the following move.
         stateManager.setSpongeEffect(playerId, false);
 
-        String skillFailMsg = switch (tool) {
+        Component skillFailDetail = switch (tool) {
             case SPONGE -> handleSponge(player, menu, playerId, skillFail);
             case SCALPEL -> handleScalpel(player, menu, playerId, skillFail);
             case SUTURE -> handleSuture(player, menu, playerId, skillFail);
@@ -155,7 +148,7 @@ public class SurgeryItemHandler {
         }
 
         if (stateManager.isBleeding(playerId)) {
-            uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("bleeding-warning"));
+            uiUpdater.sendNumberedMessage(player, MessageType.INFO, "bleeding-warning");
         }
         // Bleeding has no block of its own; the incisions block shows it
         uiUpdater.updateIncisionBlock(menu, playerId, stateManager.getIncisions(playerId));
@@ -163,14 +156,12 @@ public class SurgeryItemHandler {
         // ==============================================
         // Update skill fail block
         // ==============================================
-        stateManager.setSkillFail(playerId, skillFailMsg);
-        Material skillFailColor = skillFailMsg.isEmpty() ? Material.LIME_CONCRETE : Material.RED_CONCRETE;
-        String skillFailDisplay = skillFailMsg.isEmpty() ? ChatColor.GRAY + "Nothing to show here" : ChatColor.GRAY + skillFailMsg;
-        ItemStack skillFailBlock = uiUpdater.createInfoBlock(skillFailColor, ChatColor.GOLD + "Skill Fail", skillFailDisplay);
-        menu.setItem(SurgeryConstants.SLOT_SKILL_FAIL, skillFailBlock);
+        boolean failed = skillFailDetail != null;
+        stateManager.setSkillFail(playerId, failed ? PLAIN.serialize(skillFailDetail) : "");
+        uiUpdater.updateSkillFailBlock(menu, failed ? skillFailDetail : Component.empty(), failed);
 
         // Play "broken item" sound if skill fail occurred
-        if (!skillFailMsg.isEmpty()) {
+        if (failed) {
             player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 1.0f);
         }
 
@@ -178,11 +169,11 @@ public class SurgeryItemHandler {
         if (stateManager.isCured(playerId)) {
             if (completionHandler.isSurgerySuccessful(playerId)) {
                 completionHandler.handleSuccess(player);
-            } else if (tool != SurgeryTool.DRESSING && skillFailMsg.isEmpty()) {
+            } else if (tool != SurgeryTool.DRESSING && !failed) {
                 List<String> remaining = completionHandler.remainingSteps(playerId);
                 if (!remaining.isEmpty()) {
-                    uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("remaining-steps", "&eStill to do: %steps%")
-                        .replace("%steps%", String.join(", ", remaining)));
+                    uiUpdater.sendNumberedMessage(player, MessageType.WARNING, "remaining-steps",
+                            "steps", String.join(", ", remaining));
                 }
             }
         }
@@ -191,7 +182,7 @@ public class SurgeryItemHandler {
     // ==============================================
     // Clinical thermometer: reveals the fever tincture
     // ==============================================
-    private String handleThermometer(Inventory menu, boolean skillFail) {
+    private Component handleThermometer(Inventory menu, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.THERMOMETER);
         }
@@ -200,15 +191,13 @@ public class SurgeryItemHandler {
         if (tincture != null) {
             menu.setItem(SurgeryTool.TINCTURE.getSlot(), tincture);
         }
-        return "";
+        return null;
     }
 
     // ==============================================
     // Stethoscope: examines the patient, revealing the procedure and its bones
     // ==============================================
-    // Keep the existing legacy text representation, formatting, and exact-string comparisons.
-    @SuppressWarnings("deprecation")
-    private String handleStethoscope(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleStethoscope(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.STETHOSCOPE);
         }
@@ -225,27 +214,27 @@ public class SurgeryItemHandler {
             stateManager.setHasRisingTemp(playerId, true);
             stateManager.setTemperature(playerId, fever);
             uiUpdater.updateTemperatureBlock(menu, playerId, fever);
-            uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("sepsis-found"));
+            uiUpdater.sendNumberedMessage(player, MessageType.INFO, "sepsis-found");
         }
 
         stateManager.setBrokenBones(playerId, procedure.brokenBones());
         stateManager.setShatteredBones(playerId, procedure.shatteredBones());
         uiUpdater.updateDiagnosisBlock(menu, playerId);
-        uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("examined")
-            .replace("%procedure%", procedure.name())
-            .replace("%incisions%", String.valueOf(procedure.requiredIncisions())));
+        uiUpdater.sendNumberedMessage(player, MessageType.SUCCESS, "examined",
+                "procedure", procedure.name(),
+                "incisions", procedure.requiredIncisions());
 
         // Incisions made before the examination still count
         int incisions = stateManager.getIncisions(playerId);
         mechanicsManager.handleBoneReveal(player, menu, playerId, incisions);
         mechanicsManager.checkForDressing(player, menu, playerId, incisions);
-        return "";
+        return null;
     }
 
     // ==============================================
     // Scalpel: creates incisions and affects pulse
     // ==============================================
-    private String handleScalpel(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleScalpel(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             // On skill fail: lower pulse instead of creating incision
             worsenPulse(player, menu, playerId);
@@ -276,20 +265,20 @@ public class SurgeryItemHandler {
         }
 
         mechanicsManager.checkForDressing(player, menu, playerId, incisions);
-        return "";
+        return null;
     }
 
     private void worsenPulse(Player player, Inventory menu, UUID playerId) {
         String newPulse = SurgeryConstants.worsenPulse(stateManager.getPulse(playerId));
         stateManager.setPulse(playerId, newPulse);
         uiUpdater.updatePulseBlock(menu, playerId, newPulse);
-        uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("pulse-weakening"));
+        uiUpdater.sendNumberedMessage(player, MessageType.INFO, "pulse-weakening");
     }
 
     // ==============================================
     // Catgut suture: closes incisions and can stop bleeding
     // ==============================================
-    private String handleSuture(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleSuture(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.SUTURE);
         }
@@ -300,13 +289,13 @@ public class SurgeryItemHandler {
             stateManager.setBleeding(playerId, false);
         }
         mechanicsManager.updateDynamicTools(player, menu, playerId);
-        return "";
+        return null;
     }
 
     // ==============================================
     // Willow-bark tincture: brings the fever down
     // ==============================================
-    private String handleTincture(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleTincture(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         double change = plugin.getConfig().getDouble("temperature.tincture-change", 5.4);
         if (skillFail) {
             double temp = stateManager.getTemperature(playerId) + change;
@@ -322,14 +311,14 @@ public class SurgeryItemHandler {
             stateManager.setRedTempCounter(playerId, 0);
         }
         uiUpdater.updateTemperatureBlock(menu, playerId, temp);
-        uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("temperature-reduced"));
-        return "";
+        uiUpdater.sendNumberedMessage(player, MessageType.SUCCESS, "temperature-reduced");
+        return null;
     }
 
     // ==============================================
     // Transfusion syringe: improves pulse
     // ==============================================
-    private String handleTransfusion(Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleTransfusion(Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             stateManager.setOperationSite(playerId, "Unsanitary");
             uiUpdater.updateOperationSiteBlock(menu, playerId, "Unsanitary");
@@ -339,27 +328,27 @@ public class SurgeryItemHandler {
         stateManager.setPulse(playerId, newPulse);
         stateManager.setExtremelyWeakCounter(playerId, 0);
         uiUpdater.updatePulseBlock(menu, playerId, newPulse);
-        return "";
+        return null;
     }
 
     // ==============================================
     // Carbolic acid: cleans the operation site and protects against fever
     // ==============================================
-    private String handleCarbolicAcid(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleCarbolicAcid(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.CARBOLIC_ACID);
         }
         stateManager.setOperationSite(playerId, "Clean");
         uiUpdater.updateOperationSiteBlock(menu, playerId, "Clean");
         stateManager.setAntisepticProtection(playerId, true);
-        uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("operation-clean"));
-        return "";
+        uiUpdater.sendNumberedMessage(player, MessageType.SUCCESS, "operation-clean");
+        return null;
     }
 
     // ==============================================
     // Sponge: removes bleeding and reduces the next move's skill fail chance
     // ==============================================
-    private String handleSponge(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleSponge(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.SPONGE);
         }
@@ -367,14 +356,14 @@ public class SurgeryItemHandler {
         stateManager.setSpongeEffect(playerId, true);
         stateManager.setMovesSinceLastSponge(playerId, 0);
         mechanicsManager.updateDynamicTools(player, menu, playerId);
-        uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("vision-cleared"));
-        return "";
+        uiUpdater.sendNumberedMessage(player, MessageType.SUCCESS, "vision-cleared");
+        return null;
     }
 
     // ==============================================
     // Chloroform: puts the patient under
     // ==============================================
-    private String handleChloroform(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleChloroform(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.CHLOROFORM);
         }
@@ -384,21 +373,21 @@ public class SurgeryItemHandler {
         int reuseCooldown = plugin.getConfig().getInt("death-timers.anesthetic-reuse-cooldown", 4);
         if ((currentStatus.equals("Unconscious") || currentStatus.equals("Coming to")) &&
             unconsciousTimer != null && unconsciousTimer < reuseCooldown) {
-            completionHandler.failSurgery(player, uiUpdater.getMessage("failure-anesthetic-misuse"));
-            return "";
+            completionHandler.failSurgery(player, "failure-anesthetic-misuse");
+            return null;
         }
 
         stateManager.setStatus(playerId, "Unconscious");
         uiUpdater.updateStatusBlock(menu, playerId, "Unconscious");
         stateManager.setUnconsciousTimer(playerId, 0);
         stateManager.setOperated(playerId, true);
-        return "";
+        return null;
     }
 
     // ==============================================
     // Smelling salts: revive a collapsed patient
     // ==============================================
-    private String handleSmellingSalts(Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleSmellingSalts(Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.SMELLING_SALTS);
         }
@@ -408,13 +397,13 @@ public class SurgeryItemHandler {
             stateManager.removeCollapseCountdown(playerId);
             menu.setItem(SurgeryTool.SMELLING_SALTS.getSlot(), null);
         }
-        return "";
+        return null;
     }
 
     // ==============================================
     // Splint: sets broken bones
     // ==============================================
-    private String handleSplint(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleSplint(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             stateManager.setBleeding(playerId, true);
             mechanicsManager.updateDynamicTools(player, menu, playerId);
@@ -431,13 +420,13 @@ public class SurgeryItemHandler {
             mechanicsManager.updateDynamicTools(player, menu, playerId);
             mechanicsManager.checkForDressing(player, menu, playerId, stateManager.getIncisions(playerId));
         }
-        return "";
+        return null;
     }
 
     // ==============================================
     // Silver wire: binds shattered bones into broken bones that can be splinted
     // ==============================================
-    private String handleSilverWire(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleSilverWire(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             stateManager.setBleeding(playerId, true);
             mechanicsManager.updateDynamicTools(player, menu, playerId);
@@ -457,13 +446,13 @@ public class SurgeryItemHandler {
             uiUpdater.updateDiagnosisBlock(menu, playerId);
             mechanicsManager.updateDynamicTools(player, menu, playerId);
         }
-        return "";
+        return null;
     }
 
     // ==============================================
     // Artery forceps: stop bleeding from an open wound
     // ==============================================
-    private String handleArteryForceps(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleArteryForceps(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.ARTERY_FORCEPS);
         }
@@ -473,13 +462,13 @@ public class SurgeryItemHandler {
             stateManager.setMovesSinceLastSponge(playerId, 0);
             mechanicsManager.updateDynamicTools(player, menu, playerId);
         }
-        return "";
+        return null;
     }
 
     // ==============================================
     // Linen dressing: treats the ailment once the procedure is done
     // ==============================================
-    private String handleDressing(Player player, Inventory menu, UUID playerId, boolean skillFail) {
+    private Component handleDressing(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.DRESSING);
         }
@@ -489,22 +478,26 @@ public class SurgeryItemHandler {
 
         // Don't show incomplete message if surgery is already successful
         if (!completionHandler.isSurgerySuccessful(playerId)) {
-            uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("condition-treated-incomplete"));
-            uiUpdater.sendNumberedMessage(player, uiUpdater.getMessage("remaining-steps", "&eStill to do: %steps%")
-                .replace("%steps%", String.join(", ", completionHandler.remainingSteps(playerId))));
+            uiUpdater.sendNumberedMessage(player, MessageType.WARNING, "condition-treated-incomplete");
+            uiUpdater.sendNumberedMessage(player, MessageType.WARNING, "remaining-steps",
+                    "steps", String.join(", ", completionHandler.remainingSteps(playerId)));
         }
-        return "";
+        return null;
     }
 
     // ==============================================
-    // Gets a random skill fail message for a tool
+    // Gets a random skill fail message for a tool (never empty so failure state is preserved)
     // ==============================================
-    private String getRandomSkillFail(SurgeryTool tool) {
-        List<String> messages = skillFailMessages.get(tool);
-        if (messages == null || messages.isEmpty()) {
-            return "Something went wrong!";
+    private Component getRandomSkillFail(SurgeryTool tool) {
+        List<Component> messages = Texts.itemLines("skill-fail-" + tool.getConfigKey());
+        if (!messages.isEmpty()) {
+            return messages.get(ThreadLocalRandom.current().nextInt(messages.size()));
         }
-        return messages.get(ThreadLocalRandom.current().nextInt(messages.size()));
+        Message fallback = Texts.get(MessageType.INFO, "skill-fail-default");
+        if (!fallback.isEmpty() && !fallback.plain().isBlank()) {
+            return fallback.item();
+        }
+        return Component.text(Texts.bundledPlain("skill-fail-default"));
     }
 
     // ==============================================

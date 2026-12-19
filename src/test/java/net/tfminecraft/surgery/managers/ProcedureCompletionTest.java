@@ -3,6 +3,9 @@ package net.tfminecraft.surgery.managers;
 import net.tfminecraft.rpcharacters.api.HealingInjuries;
 import net.tfminecraft.surgery.TestCharacters;
 import net.tfminecraft.surgery.procedures.ProcedureRegistry;
+import net.tfminecraft.surgery.util.Texts;
+import net.tfminecraft.tlibs.feedback.MessageType;
+import net.tfminecraft.tlibs.feedback.SentMessages;
 import net.tfminecraft.tlibs.objects.api.ItemAPI;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -21,12 +24,14 @@ import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockito.MockedStatic;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.logging.Logger;
@@ -36,6 +41,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class ProcedureCompletionTest {
+    @TempDir Path dataFolder;
     private final UUID surgeonId = UUID.randomUUID();
     private final UUID patientId = UUID.randomUUID();
     private YamlConfiguration config;
@@ -52,6 +58,7 @@ class ProcedureCompletionTest {
     private TestCharacters characters;
     private MockedStatic<Bukkit> bukkit;
     private MockedStatic<HealingInjuries> injuries;
+    private SentMessages sent;
 
     @BeforeEach
     void setUp() {
@@ -76,15 +83,16 @@ class ProcedureCompletionTest {
 
         JavaPlugin plugin = mock(JavaPlugin.class);
         when(plugin.getConfig()).thenReturn(config);
+        when(plugin.getName()).thenReturn("surgery");
         when(plugin.getLogger()).thenReturn(mock(Logger.class));
+        when(plugin.getDataFolder()).thenReturn(dataFolder.toFile());
+        when(plugin.getResource(anyString())).thenAnswer(call -> getClass().getResourceAsStream("/" + call.getArgument(0)));
         when(plugin.isEnabled()).thenReturn(true);
+        Texts.load(plugin);
+        sent = SentMessages.record();
 
         state = new SurgeryStateManager();
         ui = mock(SurgeryUIUpdater.class);
-        when(ui.getMessage(anyString())).thenAnswer(c -> c.getArgument(0));
-        when(ui.getMessage(anyString(), anyString())).thenAnswer(c -> c.getArgument(0));
-        when(ui.getMessageList(anyString())).thenAnswer(c -> java.util.List.of(c.getArgument(0, String.class)));
-        when(ui.createInfoBlock(any(), anyString(), anyString())).thenReturn(new ItemStack(Material.PAPER));
 
         ItemAPI api = mock(ItemAPI.class, RETURNS_DEEP_STUBS);
         when(api.getCreator().getItemFromPath(anyString())).thenReturn(new ItemStack(Material.PAPER));
@@ -135,6 +143,7 @@ class ProcedureCompletionTest {
 
     @AfterEach
     void tearDown() {
+        sent.close();
         injuries.close();
         bukkit.close();
         characters.close();
@@ -187,8 +196,8 @@ class ProcedureCompletionTest {
         state.setTemperature(surgeonId, 110.0);
         use(SurgeryTool.THERMOMETER);
         assertFalse(state.hasSession(surgeonId));
-        verify(surgeon).sendMessage("surgery-failed");
-        verify(surgeon).sendMessage("failure-infection");
+        sent.assertSent(surgeon, MessageType.ERROR, "Surgery Failed!");
+        sent.assertSent(surgeon, MessageType.ERROR, "The patient has succumbed to infection.");
     }
 
     @Test
@@ -226,8 +235,9 @@ class ProcedureCompletionTest {
         assertFalse(state.hasSession(surgeonId), "Eye surgery should complete cleanly on final Carbolic Acid; remaining="
                 + completion.remainingSteps(surgeonId) + " cured=" + state.isCured(surgeonId));
         injuries.verify(() -> HealingInjuries.cure(patient, "half_blind"));
-        verify(surgeon).sendMessage("surgery-successful");
-        verify(surgeon, never()).sendMessage("surgery-failed");
+        sent.assertSent(surgeon, MessageType.SUCCESS, "Surgery Successful!");
+        assertTrue(sent.all().stream().noneMatch(s -> s.to().equals(surgeon)
+                && s.message().plain().equals("Surgery Failed!")));
     }
 
     @Test
@@ -270,7 +280,8 @@ class ProcedureCompletionTest {
 
         assertFalse(state.hasSession(surgeonId), "Broken arm surgery should complete on final Carbolic Acid");
         injuries.verify(() -> HealingInjuries.cure(patient, "broken_arm"));
-        verify(surgeon).sendMessage("surgery-successful");
-        verify(surgeon, never()).sendMessage("surgery-failed");
+        sent.assertSent(surgeon, MessageType.SUCCESS, "Surgery Successful!");
+        assertTrue(sent.all().stream().noneMatch(s -> s.to().equals(surgeon)
+                && s.message().plain().equals("Surgery Failed!")));
     }
 }
