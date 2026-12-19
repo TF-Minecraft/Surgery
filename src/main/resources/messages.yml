@@ -1,88 +1,313 @@
-# Surgery Plugin - All Player Messages
-# This file contains all text displayed to players
+# Surgery player texts. Server overrides live in plugins/surgery/messages.yml;
+# copy only changed entries there. Setting a text to "" silences it.
 
 # Command Messages
-command-usage: "&cUsage: /surgery <player> | accept | deny"
-command-player-not-found: "&cPlayer not found or not online!"
-command-too-far: "&cThe patient must be within %distance% blocks of you!"
-command-console: "&cThis command can only be used by players."
-command-self-surgery: "&cYou cannot perform surgery on yourself!"
-command-already-in-surgery: "&cYou are already performing surgery! Close the current menu first."
-command-patient-in-surgery: "&cThat player is already undergoing surgery!"
-command-patient-is-operating: "&cThat player is busy performing surgery themselves!"
-command-no-permission: "&cYou are not skilled enough to perform surgery. Only a trained &6Physician &ccan operate."
-command-no-ailment: "&e%patient% has no ailment that surgery can treat."
+command-usage:
+  type: usage
+  text: "Usage: <accent>/surgery <player> | accept | deny</accent>"
+command-player-not-found:
+  type: error
+  sound: none
+  text: "Player not found or not online!"
+command-too-far:
+  type: error
+  sound: none
+  text: "The patient must be within <val>{distance}</val> blocks of you!"
+command-console:
+  type: error
+  sound: none
+  text: "This command can only be used by players."
+command-self-surgery:
+  type: error
+  sound: none
+  text: "You cannot perform surgery on yourself!"
+command-already-in-surgery:
+  type: error
+  sound: none
+  text: "You are already performing surgery! Close the current menu first."
+command-patient-in-surgery:
+  type: error
+  sound: none
+  text: "That player is already undergoing surgery!"
+command-patient-is-operating:
+  type: error
+  sound: none
+  text: "That player is busy performing surgery themselves!"
+command-no-permission:
+  type: error
+  sound: none
+  text: "You are not skilled enough to perform surgery. Only a trained <accent>Physician</accent> can operate."
+command-no-ailment:
+  type: warning
+  text: "<val>{patient}</val> has no ailment that surgery can treat."
+command-character-required:
+  type: error
+  sound: none
+  text: "Both characters must be ready before surgery."
 
 # Consent
-request-sent: "&7You offered to operate on &f%patient%&7's &f%ailment%&7. Waiting for them to accept..."
-request-already-pending: "&c%patient% already has a surgery offer waiting. They need to accept or deny it first."
-request-received: "&6Dr. %surgeon% &eoffers to operate on your &f%ailment% &e(&f%remaining%&e left to heal). &7If the surgery fails, it will take &c%extra% &7longer to heal. This offer expires in %seconds%s."
-request-accept-button: "&a&l[Accept]"
-request-deny-button: "&c&l[Deny]"
-request-none: "&cYou have no surgery offer to answer."
-request-surgeon-gone: "&cThe physician is no longer available."
-request-cannot-start: "&cDr. %surgeon% cannot begin the surgery right now."
-request-ailment-gone: "&eThat ailment has already healed."
-request-accepted-patient: "&aYou lie down on the table. Dr. %surgeon% begins the operation."
-request-accepted-surgeon: "&a%patient% has agreed to the operation."
-request-denied-patient: "&7You declined the operation."
-request-denied-surgeon: "&c%patient% declined the operation."
+request-sent:
+  type: info
+  text: "You offered to operate on <val>{patient}</val>'s <val>{ailment}</val>. Waiting for them to accept..."
+request-already-pending:
+  type: error
+  sound: none
+  text: "<val>{patient}</val> already has a surgery offer waiting. They need to accept or deny it first."
+request-received:
+  type: confirm
+  text: "<accent>Dr. {surgeon}</accent> <warning>offers to operate on your</warning> <val>{ailment}</val> <warning>(</warning><val>{remaining}</val> <warning>left to heal).</warning> <text>If the surgery fails, it will take</text> <error>{extra}</error> <text>longer to heal. This offer expires in</text> <val>{seconds}s</val><text>.</text>"
+# Clicking this button runs /surgery accept.
+request-accept-button:
+  type: confirm
+  text: "<success><bold>[Accept]</bold>"
+# Clicking this button runs /surgery deny.
+request-deny-button:
+  type: confirm
+  text: "<error><bold>[Deny]</bold>"
+request-buttons:
+  type: confirm
+  text: "{accept}  {deny}"
+request-none:
+  type: denied
+  text: "<denied>No offer</denied><bar><text>You have no surgery offer to answer."
+request-surgeon-gone:
+  type: error
+  sound: none
+  text: "The physician is no longer available."
+request-cannot-start:
+  type: error
+  sound: none
+  text: "Dr. <val>{surgeon}</val> cannot begin the surgery right now."
+request-ailment-gone:
+  type: warning
+  text: "That ailment has already healed."
+request-accepted-patient:
+  type: success
+  text: "You lie down on the table. Dr. <val>{surgeon}</val> begins the operation."
+request-accepted-surgeon:
+  type: success
+  text: "<val>{patient}</val> has agreed to the operation."
+request-denied-patient:
+  type: info
+  text: "You declined the operation."
+request-denied-surgeon:
+  type: error
+  sound: none
+  text: "<val>{patient}</val> declined the operation."
 
-# Item Errors
-item-not-in-inventory: "&cYou don't have this instrument in your inventory!"
+# Item Errors (shown while the surgery menu covers the action bar; plays villager-no)
+item-not-in-inventory:
+  type: error
+  sound: none
+  text: "You don't have this instrument in your inventory!"
 
 # Success/Failure Messages
-surgery-successful: "&6Surgery Successful!"
-surgery-successful-subtitle: "&aYou have mended %patient%'s %ailment%!"
-patient-surgery-successful: "&aDr. %surgeon% has mended your %ailment%."
-surgery-failed: "&cSurgery Failed!"
-surgery-failed-penalty: "&7The patient's recovery will take &c%extra% &7longer."
-patient-surgery-failed: "&cThe surgery failed. Your %ailment% will take %extra% longer to heal (%remaining% left)."
-surgery-cancelled: "&7You set down your instruments before operating. No harm done."
-ailment-already-healed: "&eThe patient's %ailment% had already healed by the time you finished."
+surgery-successful:
+  type: success
+  text: "<accent><bold>Surgery Successful!</bold>"
+surgery-successful-subtitle:
+  type: success
+  text: "You have mended <val>{patient}</val>'s <val>{ailment}</val>!"
+patient-surgery-successful:
+  type: success
+  text: "Dr. <val>{surgeon}</val> has mended your <val>{ailment}</val>."
+surgery-failed:
+  type: error
+  sound: none
+  text: "<error><bold>Surgery Failed!</bold>"
+surgery-failed-penalty:
+  type: info
+  text: "The patient's recovery will take <error>{extra}</error> longer."
+patient-surgery-failed:
+  type: error
+  sound: none
+  text: "The surgery failed. Your <val>{ailment}</val> will take <val>{extra}</val> longer to heal (<val>{remaining}</val> left)."
+surgery-cancelled:
+  type: info
+  text: "You set down your instruments before operating. No harm done."
+ailment-already-healed:
+  type: warning
+  text: "The patient's <val>{ailment}</val> had already healed by the time you finished."
 
-# Failure Reasons
-failure-not-resuscitated: "&cThe patient could not be revived in time."
-failure-stabbed-awake: "&cYou cut into a patient who was wide awake!"
-failure-bled-out: "&cThe patient has bled out!"
-failure-infection: "&cThe patient has succumbed to infection."
-failure-gave-up: "&cYou abandoned the patient mid-operation!"
-failure-anesthetic-misuse: "&cToo much chloroform. The patient will not wake."
-failure-weak-pulse: "&cThe patient's heart has given out."
-failure-high-fever: "&cThe patient burned up with fever!"
-failure-patient-left: "&cThe patient is no longer on the operating table!"
+# Failure Reasons (reportFailure already plays wither-death)
+failure-not-resuscitated:
+  type: error
+  sound: none
+  text: "The patient could not be revived in time."
+failure-stabbed-awake:
+  type: error
+  sound: none
+  text: "You cut into a patient who was wide awake!"
+failure-bled-out:
+  type: error
+  sound: none
+  text: "The patient has bled out!"
+failure-infection:
+  type: error
+  sound: none
+  text: "The patient has succumbed to infection."
+failure-gave-up:
+  type: error
+  sound: none
+  text: "You abandoned the patient mid-operation!"
+failure-anesthetic-misuse:
+  type: error
+  sound: none
+  text: "Too much chloroform. The patient will not wake."
+failure-weak-pulse:
+  type: error
+  sound: none
+  text: "The patient's heart has given out."
+failure-high-fever:
+  type: error
+  sound: none
+  text: "The patient burned up with fever!"
+failure-patient-left:
+  type: error
+  sound: none
+  text: "The patient is no longer on the operating table!"
 
-# Progress Messages
-bleeding-warning: "&cIt's becoming hard to see..."
-examined: "&aExamination complete: &f%procedure%&a. Make %incisions% incision(s) to reach it."
-temperature-reduced: "&aThe tincture brings the fever down."
-operation-clean: "&aCarbolic acid has cleaned the site. The fever will not rise."
-vision-cleared: "&aVision cleared! Your next move will be steadier."
-condition-treated-incomplete: "&eThe ailment is dressed, but the surgery is not yet complete."
-remaining-steps: "&eStill to do: %steps%"
-incisions-bleeding: "&cThe patient is bleeding"
-dressing-ready: "&aThe injury is set - apply the linen dressing!"
+# Progress & Move Messages (info with colour tags avoids dropping fast repeats)
+move-format:
+  type: info
+  text: "<text><bold>[Move {move}]</bold></text> {message}"
+bleeding-warning:
+  type: info
+  text: "<error>It's becoming hard to see..."
+examined:
+  type: success
+  text: "Examination complete: <val>{procedure}</val>. Make <val>{incisions}</val> incision(s) to reach it."
+temperature-reduced:
+  type: success
+  text: "The tincture brings the fever down."
+operation-clean:
+  type: success
+  text: "Carbolic acid has cleaned the site. The fever will not rise."
+vision-cleared:
+  type: success
+  text: "Vision cleared! Your next move will be steadier."
+condition-treated-incomplete:
+  type: warning
+  text: "The ailment is dressed, but the surgery is not yet complete."
+remaining-steps:
+  type: warning
+  text: "Still to do: <val>{steps}</val>"
+incisions-bleeding:
+  type: info
+  text: "<error>The patient is bleeding"
+dressing-ready:
+  type: success
+  text: "The injury is set - apply the linen dressing!"
 
 # Discovery Messages
-discovered-broken-bone: "&eThe incision reveals a broken bone!"
-discovered-shattered-bone: "&eThe incision reveals a shattered bone!"
+discovered-broken-bone:
+  type: warning
+  text: "The incision reveals a broken bone!"
+discovered-shattered-bone:
+  type: warning
+  text: "The incision reveals a shattered bone!"
 
 # Tool Availability Messages
-smelling-salts-available: "&cThe patient has collapsed - reach for the smelling salts!"
-silver-wire-available: "&eSilver wire is ready to bind the shattered bone!"
-splint-available: "&eA splint is ready to set the broken bone!"
-artery-forceps-available: "&cArtery forceps are ready to stop the bleeding!"
+smelling-salts-available:
+  type: info
+  text: "<error>The patient has collapsed - reach for the smelling salts!"
+silver-wire-available:
+  type: warning
+  text: "Silver wire is ready to bind the shattered bone!"
+splint-available:
+  type: warning
+  text: "A splint is ready to set the broken bone!"
+artery-forceps-available:
+  type: info
+  text: "<error>Artery forceps are ready to stop the bleeding!"
 
 # Status Change Messages
-pulse-weakening: "&cBlood loss is weakening the patient's pulse!"
-protection-lost: "&cOperation site contaminated! The carbolic acid no longer protects it."
-patient-coming-to: "&eThe chloroform is wearing off - the patient is coming to!"
-patient-woke-up: "&cThe patient is fully awake! Give more chloroform before cutting!"
+pulse-weakening:
+  type: info
+  text: "<error>Blood loss is weakening the patient's pulse!"
+protection-lost:
+  type: info
+  text: "<error>Operation site contaminated! The carbolic acid no longer protects it."
+patient-coming-to:
+  type: warning
+  text: "The chloroform is wearing off - the patient is coming to!"
+patient-woke-up:
+  type: info
+  text: "<error>The patient is fully awake! Give more chloroform before cutting!"
 
 # Complication Messages
-haemorrhage: "&4The wound haemorrhages, blood pours over everything!"
-shock-collapse: "&4The patient goes grey and collapses from shock!"
-sepsis-found: "&cThe wound is septic - the patient is burning with fever!"
+haemorrhage:
+  type: info
+  text: "<alarm>The wound haemorrhages, blood pours over everything!"
+shock-collapse:
+  type: info
+  text: "<alarm>The patient goes grey and collapses from shock!"
+sepsis-found:
+  type: info
+  text: "<error>The wound is septic - the patient is burning with fever!"
+
+# Remaining step phrases
+steps:
+  set-bones: "set the bones"
+  strengthen-pulse: "strengthen the pulse"
+  revive-patient: "revive the patient"
+  keep-under: "keep the patient under"
+  cool-fever: "bring the fever down"
+  clean-site: "clean the operation site"
+  close-incisions: "close the incisions"
+  stop-bleeding: "stop the bleeding"
+
+# Menu display texts
+menu:
+  title: "<accent><bold>Surgery Menu</bold>"
+  value-line: "<text>{value}"
+  diagnosis:
+    title: "<accent>Diagnosis"
+    complaint: "<text>Complaint: <val>{ailment}</val>"
+    examine-hint: "<text>Examine the patient with the stethoscope."
+    procedure: "<text>The patient suffers from <val>{procedure}</val>"
+    ailment: "<text>Ailment: <val>{ailment}</val>"
+    incisions-needed: "<text>Incisions needed: <val>{count}</val>"
+    broken-bones: "<warning>Broken Bones:</warning> <val>{count}</val>"
+    shattered-bones: "<error>Shattered Bones:</error> <val>{count}</val>"
+    cured: "<success>Treated and dressed"
+    finish-hint: "<warning>Finish the surgery to close it"
+  pulse:
+    title: "<accent>Pulse"
+    strong: "Strong"
+    steady: "Steady"
+    weak: "Weak"
+    extremely-weak: "Extremely Weak"
+  status:
+    title: "<accent>Status"
+    awake: "Awake"
+    unconscious: "Unconscious"
+    collapsed: "Collapsed"
+    coming-to: "Coming to"
+  temperature:
+    title: "<accent>Temperature"
+  operation-site:
+    title: "<accent>Operation Site"
+  site:
+    clean: "Clean"
+    not-sanitized: "Not sanitized"
+    unclean: "Unclean"
+    unsanitary: "Unsanitary"
+  incisions:
+    title: "<accent>Incisions"
+    count: "<val>{count}</val>"
+  skill-fail:
+    title: "<accent>Skill Fail"
+    none: "<text>Nothing to show here"
+    entry: "<text>{message}"
+
+# Fallback names when state has none
+fallback:
+  unknown-patient: "Unknown"
+  unknown-ailment: "Unknown ailment"
+
+# Fallback when a skill-fail list is empty or blanked
+skill-fail-default: "Something went wrong!"
 
 # Skill Fail Messages (Sponge - slot 28)
 skill-fail-sponge:
@@ -264,5 +489,3 @@ skill-fail-transfusion:
   - "The brass syringe jammed."
   - "The needle came out of the vein."
   - "You drew blood out instead of putting it in!"
-
-command-character-required: "&cBoth characters must be ready before surgery."

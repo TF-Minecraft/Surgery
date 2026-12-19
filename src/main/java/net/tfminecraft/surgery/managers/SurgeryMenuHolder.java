@@ -1,6 +1,7 @@
 package net.tfminecraft.surgery.managers;
 
 import java.util.UUID;
+import net.tfminecraft.surgery.util.Texts;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -12,11 +13,10 @@ public class SurgeryMenuHolder implements InventoryHolder {
     private final UUID surgeonId;
     private final long operationId;
 
-    @SuppressWarnings("deprecation")
     public SurgeryMenuHolder(UUID surgeonId, long operationId) {
         this.surgeonId = surgeonId;
         this.operationId = operationId;
-        this.inventory = Bukkit.createInventory(this, 54, "Surgery Menu");
+        this.inventory = Bukkit.createInventory(this, 54, Texts.title("menu.title"));
     }
 
     public boolean matches(Player player, long currentOperation) {

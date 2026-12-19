@@ -137,7 +137,7 @@ class SurgeryLifecycleTest {
             unavailable.when(Characters::available).thenThrow(new NoClassDefFoundError("CharacterIdentity"));
             startup.onEnable();
             verify(plugins).disablePlugin(startup);
-            verify(logger).severe("Surgery requires TLibs 2.3.0 or newer. Update TLibs and restart the server.");
+            verify(logger).severe("Surgery requires TLibs 2.9.0 or newer. Update TLibs and restart the server.");
             verify(startup, never()).saveDefaultConfig();
             verify(startup, never()).getCommand(anyString());
         }
