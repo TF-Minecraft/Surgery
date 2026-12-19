@@ -179,7 +179,7 @@ public class SurgeryUIUpdater {
     // Sends a numbered message to the player (never sends an orphan prefix)
     // ==============================================
     public void sendNumberedMessage(Player player, Message message) {
-        if (message.isEmpty()) {
+        if (message.isEmpty() || message.plain().isBlank()) {
             return;
         }
         int moveNumber = stateManager.getMoveCount(player.getUniqueId()) + 1;

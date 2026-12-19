@@ -176,7 +176,7 @@ class SurgeryPresentationTest {
         assertEquals(Material.RED_CONCRETE, menu.getItem(SurgeryConstants.SLOT_INCISIONS).getType());
         assertEquals(List.of("0", "The patient is bleeding"), loreLines(menu.getItem(SurgeryConstants.SLOT_INCISIONS), plain));
 
-        Files.writeString(directory.resolve("messages.yml"), "incisions-bleeding: \"\"\nbleeding-warning: \"\"\n");
+        Files.writeString(directory.resolve("messages.yml"), "incisions-bleeding: \"\"\nbleeding-warning: \"   \"\n");
         Texts.reload();
         ui.updateIncisionBlock(menu, id, 0);
         assertEquals(List.of("0"), loreLines(menu.getItem(SurgeryConstants.SLOT_INCISIONS), plain));
