@@ -248,10 +248,10 @@ public class SurgeryCompletionHandler {
     }
 
     private String patientName(Outcome outcome) {
-        return outcome.patientName() == null ? Texts.bundledPlain("fallback.unknown-patient") : outcome.patientName();
+        return outcome.patientName() == null ? "Unknown" : outcome.patientName();
     }
 
     private String ailmentName(Outcome outcome) {
-        return outcome.ailmentName() == null ? Texts.bundledPlain("fallback.unknown-ailment") : outcome.ailmentName();
+        return outcome.ailmentName() == null ? "Unknown ailment" : outcome.ailmentName();
     }
 }

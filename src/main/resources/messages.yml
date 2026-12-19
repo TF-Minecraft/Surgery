@@ -301,11 +301,6 @@ menu:
     none: "<text>Nothing to show here"
     entry: "<text>{message}"
 
-# Fallback names when state has none
-fallback:
-  unknown-patient: "Unknown"
-  unknown-ailment: "Unknown ailment"
-
 # Fallback when a skill-fail list is empty or blanked
 skill-fail-default: "Something went wrong!"
 
