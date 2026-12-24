@@ -59,9 +59,9 @@ public class SurgeryCompletionHandler {
         if (!status.equals("Unconscious")) {
             steps.add(Texts.plain(status.equals("Collapsed") ? "steps.revive-patient" : "steps.keep-under"));
         }
-        double successThreshold = plugin.getConfig().getDouble("temperature.success-threshold", 100.0);
-        if (stateManager.getTemperature(playerId) > successThreshold) {
-            steps.add(Texts.plain("steps.cool-fever"));
+        if (hasFever(playerId)) {
+            steps.add(Texts.plain(stateManager.isTemperatureTaken(playerId)
+                    ? "steps.cool-fever" : "steps.measure-fever"));
         }
         if (!stateManager.getOperationSite(playerId).equals("Clean")) {
             steps.add(Texts.plain("steps.clean-site"));
@@ -73,6 +73,12 @@ public class SurgeryCompletionHandler {
             steps.add(Texts.plain("steps.stop-bleeding"));
         }
         return steps;
+    }
+
+    /** Whether the patient is too hot for the surgery to succeed. */
+    public boolean hasFever(UUID playerId) {
+        return stateManager.getTemperature(playerId)
+                > plugin.getConfig().getDouble("temperature.success-threshold", 100.0);
     }
 
     public void handleSuccess(Player surgeon) {

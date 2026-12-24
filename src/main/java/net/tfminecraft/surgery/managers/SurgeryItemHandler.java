@@ -133,7 +133,7 @@ public class SurgeryItemHandler {
             case CARBOLIC_ACID -> handleCarbolicAcid(player, menu, playerId, skillFail);
             case DRESSING -> handleDressing(player, menu, playerId, skillFail);
             case STETHOSCOPE -> handleStethoscope(player, menu, playerId, skillFail);
-            case THERMOMETER -> handleThermometer(menu, skillFail);
+            case THERMOMETER -> handleThermometer(player, menu, playerId, skillFail);
             case CHLOROFORM -> handleChloroform(player, menu, playerId, skillFail);
             case SMELLING_SALTS -> handleSmellingSalts(menu, playerId, skillFail);
             case SILVER_WIRE -> handleSilverWire(player, menu, playerId, skillFail);
@@ -147,6 +147,7 @@ public class SurgeryItemHandler {
             return;
         }
 
+        hintFever(player, playerId);
         if (stateManager.isBleeding(playerId)) {
             uiUpdater.sendNumberedMessage(player, MessageType.INFO, "bleeding-warning");
         }
@@ -180,9 +181,22 @@ public class SurgeryItemHandler {
     }
 
     // ==============================================
+    // Says once how to bring a fever down, since the tincture stays off the
+    // tray until the thermometer has been used
+    // ==============================================
+    private void hintFever(Player player, UUID playerId) {
+        if (stateManager.isFeverHinted(playerId) || !completionHandler.hasFever(playerId)) {
+            return;
+        }
+        stateManager.setFeverHinted(playerId, true);
+        uiUpdater.sendNumberedMessage(player, MessageType.WARNING,
+                stateManager.isTemperatureTaken(playerId) ? "fever-give-tincture" : "fever-take-temperature");
+    }
+
+    // ==============================================
     // Clinical thermometer: reveals the fever tincture
     // ==============================================
-    private Component handleThermometer(Inventory menu, boolean skillFail) {
+    private Component handleThermometer(Player player, Inventory menu, UUID playerId, boolean skillFail) {
         if (skillFail) {
             return getRandomSkillFail(SurgeryTool.THERMOMETER);
         }
@@ -190,6 +204,9 @@ public class SurgeryItemHandler {
         ItemStack tincture = api.getCreator().getItemFromPath(itemsConfig.getItemPath(SurgeryTool.TINCTURE));
         if (tincture != null) {
             menu.setItem(SurgeryTool.TINCTURE.getSlot(), tincture);
+            stateManager.setTemperatureTaken(playerId, true);
+            stateManager.setFeverHinted(playerId, true);
+            uiUpdater.sendNumberedMessage(player, MessageType.SUCCESS, "tincture-available");
         }
         return null;
     }
@@ -215,6 +232,8 @@ public class SurgeryItemHandler {
             stateManager.setTemperature(playerId, fever);
             uiUpdater.updateTemperatureBlock(menu, playerId, fever);
             uiUpdater.sendNumberedMessage(player, MessageType.INFO, "sepsis-found");
+            // An earlier fever hint may be long gone by now, so say it again
+            stateManager.setFeverHinted(playerId, false);
         }
 
         stateManager.setBrokenBones(playerId, procedure.brokenBones());
@@ -418,7 +437,16 @@ public class SurgeryItemHandler {
             }
             uiUpdater.updateDiagnosisBlock(menu, playerId);
             mechanicsManager.updateDynamicTools(player, menu, playerId);
-            mechanicsManager.checkForDressing(player, menu, playerId, stateManager.getIncisions(playerId));
+            int incisions = stateManager.getIncisions(playerId);
+            mechanicsManager.checkForDressing(player, menu, playerId, incisions);
+
+            // Stitching up before the bones are set keeps the dressing off the tray
+            int missing = stateManager.getProcedure(playerId).requiredIncisions() - incisions;
+            if (missing > 0 && stateManager.getBrokenBones(playerId) == 0
+                    && stateManager.getShatteredBones(playerId) == 0) {
+                uiUpdater.sendNumberedMessage(player, MessageType.WARNING, "dressing-needs-incisions",
+                        "incisions", missing);
+            }
         }
         return null;
     }
