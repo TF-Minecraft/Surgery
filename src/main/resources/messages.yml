@@ -198,6 +198,9 @@ incisions-bleeding:
 dressing-ready:
   type: success
   text: "The injury is set - apply the linen dressing!"
+dressing-needs-incisions:
+  type: warning
+  text: "The bones are set, but the wound has been closed. Make <val>{incisions}</val> incision(s) to reach it with the dressing."
 
 # Discovery Messages
 discovered-broken-bone:
@@ -208,6 +211,9 @@ discovered-shattered-bone:
   text: "The incision reveals a shattered bone!"
 
 # Tool Availability Messages
+tincture-available:
+  type: success
+  text: "You take the patient's temperature. The willow-bark tincture is ready to bring a fever down."
 smelling-salts-available:
   type: info
   text: "<error>The patient has collapsed - reach for the smelling salts!"
@@ -246,6 +252,15 @@ sepsis-found:
   type: info
   text: "<error>The wound is septic - the patient is burning with fever!"
 
+# Fever advice, once per operation and again when the wound turns out to be septic.
+# The first is for before the thermometer is used, the second for after.
+fever-take-temperature:
+  type: warning
+  text: "The patient has a fever. Take their temperature with the clinical thermometer first, then give them willow-bark tincture."
+fever-give-tincture:
+  type: warning
+  text: "The patient has a fever. Give them willow-bark tincture to bring it down."
+
 # Remaining step phrases
 steps:
   set-bones: "set the bones"
@@ -253,6 +268,7 @@ steps:
   revive-patient: "revive the patient"
   keep-under: "keep the patient under"
   cool-fever: "bring the fever down"
+  measure-fever: "take the temperature and bring the fever down"
   clean-site: "clean the operation site"
   close-incisions: "close the incisions"
   stop-bleeding: "stop the bleeding"

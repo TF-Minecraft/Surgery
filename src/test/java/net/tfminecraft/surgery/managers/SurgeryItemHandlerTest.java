@@ -244,10 +244,54 @@ class SurgeryItemHandlerTest {
         click(SurgeryTool.THERMOMETER);
         assertNull(menu.getItem(SurgeryTool.THERMOMETER.getSlot()));
         assertNotNull(menu.getItem(SurgeryTool.TINCTURE.getSlot()));
+        assertTrue(state.isTemperatureTaken(id));
+        verify(ui).sendNumberedMessage(player, MessageType.SUCCESS, "tincture-available");
         menu.clear();
         when(api.getCreator().getItemFromPath(anyString())).thenReturn(null);
         click(SurgeryTool.THERMOMETER);
         assertNull(menu.getItem(SurgeryTool.TINCTURE.getSlot()));
+        verify(ui, times(1)).sendNumberedMessage(player, MessageType.SUCCESS, "tincture-available");
+    }
+
+    @Test
+    void feverAdviceNamesTheThermometerFirstAndOnlyOnce() {
+        click(SurgeryTool.SPONGE);
+        verify(ui, never()).sendNumberedMessage(player, MessageType.WARNING, "fever-take-temperature");
+        when(completion.hasFever(id)).thenReturn(true);
+        click(SurgeryTool.SPONGE);
+        click(SurgeryTool.SPONGE);
+        verify(ui, times(1)).sendNumberedMessage(player, MessageType.WARNING, "fever-take-temperature");
+        click(SurgeryTool.THERMOMETER);
+        click(SurgeryTool.SPONGE);
+        verify(ui, never()).sendNumberedMessage(player, MessageType.WARNING, "fever-give-tincture");
+    }
+
+    @Test
+    void septicWoundRepeatsTheFeverAdviceForTheToolsOnTheTray() {
+        state.setAilment(id, "sepsis", "Sepsis", new Procedure("Sepsis", 1, 0, 0, Set.of(Complication.SEPSIS)));
+        when(completion.hasFever(id)).thenReturn(true);
+        click(SurgeryTool.CHLOROFORM);
+        click(SurgeryTool.STETHOSCOPE);
+        verify(ui, times(2)).sendNumberedMessage(player, MessageType.WARNING, "fever-take-temperature");
+        click(SurgeryTool.THERMOMETER);
+        click(SurgeryTool.STETHOSCOPE);
+        verify(ui).sendNumberedMessage(player, MessageType.WARNING, "fever-give-tincture");
+        verify(ui, times(2)).sendNumberedMessage(player, MessageType.WARNING, "fever-take-temperature");
+    }
+
+    @Test
+    void settingTheLastBoneInAClosedWoundSaysHowManyIncisionsAreMissing() {
+        state.setBrokenBones(id, 2);
+        state.setRevealedBrokenBones(id, 2);
+        state.setIncisions(id, 1);
+        click(SurgeryTool.SPLINT);
+        verify(ui, never()).sendNumberedMessage(player, MessageType.WARNING, "dressing-needs-incisions", "incisions", 1);
+        click(SurgeryTool.SPLINT);
+        verify(ui).sendNumberedMessage(player, MessageType.WARNING, "dressing-needs-incisions", "incisions", 1);
+        state.setBrokenBones(id, 1);
+        state.setIncisions(id, 2);
+        click(SurgeryTool.SPLINT);
+        verify(ui, times(1)).sendNumberedMessage(eq(player), eq(MessageType.WARNING), eq("dressing-needs-incisions"), any(), any());
     }
 
     @Test
@@ -347,7 +391,7 @@ class SurgeryItemHandlerTest {
         click(SurgeryTool.CHLOROFORM);
         assertEquals("Unconscious", state.getStatus(id));
         assertEquals(0, state.getUnconsciousTimer(id));
-        verifyNoInteractions(completion);
+        verify(completion, never()).failSurgery(any(), anyString());
     }
 
     @Test

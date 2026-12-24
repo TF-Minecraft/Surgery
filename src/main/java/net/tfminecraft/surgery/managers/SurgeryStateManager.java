@@ -51,6 +51,8 @@ public class SurgeryStateManager {
         Boolean hasRisingTemp;
         Integer extremelyWeakCounter;
         Integer redTempCounter;
+        Boolean temperatureTaken;
+        Boolean feverHinted;
     }
 
     private final Map<UUID, SurgerySession> sessions = new HashMap<>();
@@ -112,6 +114,8 @@ public class SurgeryStateManager {
     public boolean hasRisingTemp(UUID playerId) { SurgerySession s = get(playerId); return s != null && Boolean.TRUE.equals(s.hasRisingTemp); }
     public int getExtremelyWeakCounter(UUID playerId) { SurgerySession s = get(playerId); return s == null || s.extremelyWeakCounter == null ? 0 : s.extremelyWeakCounter; }
     public int getRedTempCounter(UUID playerId) { SurgerySession s = get(playerId); return s == null || s.redTempCounter == null ? 0 : s.redTempCounter; }
+    public boolean isTemperatureTaken(UUID playerId) { SurgerySession s = get(playerId); return s != null && Boolean.TRUE.equals(s.temperatureTaken); }
+    public boolean isFeverHinted(UUID playerId) { SurgerySession s = get(playerId); return s != null && Boolean.TRUE.equals(s.feverHinted); }
     public String getPatientName(UUID playerId) { SurgerySession s = get(playerId); return s == null || s.patientName == null ? "Unknown" : s.patientName; }
     public UUID getPatientUuid(UUID playerId) { SurgerySession s = get(playerId); return s == null ? null : s.patientUuid; }
     public CharacterSession getPatientSession(UUID playerId) { SurgerySession s = get(playerId); return s == null ? null : s.patientSession; }
@@ -181,6 +185,8 @@ public class SurgeryStateManager {
     public void setHasRisingTemp(UUID playerId, boolean risingTemp) { session(playerId).hasRisingTemp = risingTemp; }
     public void setExtremelyWeakCounter(UUID playerId, int count) { session(playerId).extremelyWeakCounter = count; }
     public void setRedTempCounter(UUID playerId, int count) { session(playerId).redTempCounter = count; }
+    public void setTemperatureTaken(UUID playerId, boolean taken) { session(playerId).temperatureTaken = taken; }
+    public void setFeverHinted(UUID playerId, boolean hinted) { session(playerId).feverHinted = hinted; }
     public void setPatientName(UUID playerId, String name) { session(playerId).patientName = name; }
     public void setPatientUuid(UUID playerId, UUID patientUuid) { session(playerId).patientUuid = patientUuid; }
     public void setPatientSession(UUID playerId, CharacterSession token) { session(playerId).patientSession = token; }

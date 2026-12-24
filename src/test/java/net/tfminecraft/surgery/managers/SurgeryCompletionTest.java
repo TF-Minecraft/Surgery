@@ -183,6 +183,8 @@ class SurgeryCompletionTest {
         state.setOperationSite(surgeonId, "Unclean");
         state.setIncisions(surgeonId, 2);
         state.setBleeding(surgeonId, true);
+        assertTrue(completion.remainingSteps(surgeonId).contains("take the temperature and bring the fever down"));
+        state.setTemperatureTaken(surgeonId, true);
         assertEquals(List.of("set the bones", "strengthen the pulse", "keep the patient under",
             "bring the fever down", "clean the operation site", "close the incisions", "stop the bleeding"),
             completion.remainingSteps(surgeonId));
