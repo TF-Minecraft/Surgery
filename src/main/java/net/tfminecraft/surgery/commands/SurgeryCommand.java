@@ -49,10 +49,16 @@ public class SurgeryCommand implements TabExecutor {
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
-        if (sub.equals("accept")) {
-            accept(player);
-        } else if (sub.equals("deny")) {
-            deny(player);
+        if (sub.equals("accept") || sub.equals("deny")) {
+            String id = args.length > 1 ? args[1] : null;
+            var request = requests.take(player.getUniqueId(), System.currentTimeMillis(), id);
+            if (request == null) {
+                Texts.send(player, MessageType.DENIED, id == null ? "request-none" : "request-stale");
+            } else if (sub.equals("accept")) {
+                accept(player, request);
+            } else {
+                deny(player, request);
+            }
         } else {
             offer(player, args[0]);
         }
@@ -93,8 +99,11 @@ public class SurgeryCommand implements TabExecutor {
         }
 
         int timeoutSeconds = Math.max(10, plugin.getConfig().getInt("request-timeout-seconds", 60));
-        requests.offer(patientSession, surgeonSession, ailment.traitId(),
+        var request = requests.offer(patientSession, surgeonSession, ailment.traitId(),
             now + timeoutSeconds * 1000L);
+        if (request == null) {
+            return;
+        }
 
         String ailmentName = ChatColor.stripColor(ailment.displayName());
         String penalty = plugin.getConfig().getString("failure-healing-penalty", "12h");
@@ -108,16 +117,16 @@ public class SurgeryCommand implements TabExecutor {
                 "remaining", Durations.formatHours(ailment.remainingMs()),
                 "extra", penaltyMs > 0 ? Durations.formatHours(penaltyMs) : penalty,
                 "seconds", timeoutSeconds);
-        sendConsentButtons(patient);
+        sendConsentButtons(patient, request.id().toString());
     }
 
-    private void sendConsentButtons(Player patient) {
+    private void sendConsentButtons(Player patient, String id) {
         Message acceptButton = Texts.get(MessageType.CONFIRM, "request-accept-button");
         Message denyButton = Texts.get(MessageType.CONFIRM, "request-deny-button");
         Component accept = acceptButton.isEmpty() ? null
-                : acceptButton.component().clickEvent(ClickEvent.runCommand("/surgery accept"));
+                : acceptButton.component().clickEvent(ClickEvent.runCommand("/surgery accept " + id));
         Component deny = denyButton.isEmpty() ? null
-                : denyButton.component().clickEvent(ClickEvent.runCommand("/surgery deny"));
+                : denyButton.component().clickEvent(ClickEvent.runCommand("/surgery deny " + id));
         if (accept != null && deny != null) {
             Texts.send(patient, MessageType.CONFIRM, "request-buttons", "accept", accept, "deny", deny);
         } else if (accept != null) {
@@ -131,12 +140,7 @@ public class SurgeryCommand implements TabExecutor {
     // Patient agrees; the surgeon's operating menu opens
     // ==============================================
     @SuppressWarnings("deprecation")
-    private void accept(Player patient) {
-        SurgeryRequestManager.Request request = requests.take(patient.getUniqueId(), System.currentTimeMillis());
-        if (request == null) {
-            Texts.send(patient, MessageType.DENIED, "request-none");
-            return;
-        }
+    private void accept(Player patient, SurgeryRequestManager.Request request) {
         Player surgeon = Bukkit.getPlayer(request.surgeonId());
         if (surgeon == null || !surgeon.isOnline() || !canOperate(surgeon)) {
             Texts.send(patient, MessageType.ERROR, "request-surgeon-gone");
@@ -158,12 +162,7 @@ public class SurgeryCommand implements TabExecutor {
             new HealingInjury(ailment.traitId(), ChatColor.stripColor(ailment.displayName()), ailment.remainingMs()));
     }
 
-    private void deny(Player patient) {
-        SurgeryRequestManager.Request request = requests.take(patient.getUniqueId(), System.currentTimeMillis());
-        if (request == null) {
-            Texts.send(patient, MessageType.DENIED, "request-none");
-            return;
-        }
+    private void deny(Player patient, SurgeryRequestManager.Request request) {
         Texts.send(patient, MessageType.INFO, "request-denied-patient");
         Player surgeon = Bukkit.getPlayer(request.surgeonId());
         if (surgeon != null) {

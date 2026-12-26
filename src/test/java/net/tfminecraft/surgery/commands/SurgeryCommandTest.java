@@ -236,8 +236,40 @@ class SurgeryCommandTest {
         Component buttons = sent.all().stream()
                 .filter(s -> s.to().equals(patient) && s.message().plain().equals("[Accept]  [Deny]"))
                 .findFirst().orElseThrow().message().component();
-        assertTrue(hasClickCommand(buttons, "/surgery accept"));
-        assertTrue(hasClickCommand(buttons, "/surgery deny"));
+        assertTrue(hasClickCommand(buttons, "/surgery accept " + request.id()));
+        assertTrue(hasClickCommand(buttons, "/surgery deny " + request.id()));
+    }
+
+    @Test
+    void sessionLostDuringDiagnosisDoesNotSendButtons() {
+        ailments.when(() -> Ailments.mostSevere(patient)).thenAnswer(call -> {
+            characters.invalidate(patient);
+            return injury;
+        });
+        run(surgeon, "Patient");
+        assertNull(requests.pending(patient.getUniqueId(), System.currentTimeMillis()));
+        assertTrue(sent.all().isEmpty());
+    }
+
+    private String currentId() {
+        return requests.pending(patient.getUniqueId(), System.currentTimeMillis()).id().toString();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"accept", "deny"})
+    void staleClickLeavesReplacementOfferAvailable(String reply) {
+        offerRequest();
+        String old = currentId();
+        run(patient, "deny", old);
+        assertNull(requests.pending(patient.getUniqueId(), System.currentTimeMillis()));
+        offerRequest();
+        String replacement = currentId();
+        run(patient, reply, old);
+        assertSent(patient, MessageType.DENIED, "This surgery offer is no longer active");
+        assertEquals(replacement, currentId());
+        verify(menus, never()).openSurgeryMenu(any(), any(), any());
+        run(patient, "accept", replacement);
+        verify(menus).openSurgeryMenu(surgeon, patient, new HealingInjury("leg", "Broken leg", 7_200_000L));
     }
 
     @Test
@@ -248,7 +280,7 @@ class SurgeryCommandTest {
         Component onlyAccept = sent.all().stream()
                 .filter(s -> s.to().equals(patient) && s.message().plain().equals("[Accept]"))
                 .findFirst().orElseThrow().message().component();
-        assertTrue(hasClickCommand(onlyAccept, "/surgery accept"));
+        assertTrue(hasClickCommand(onlyAccept, "/surgery accept " + currentId()));
 
         requests.clear();
         sent.clear();
@@ -258,7 +290,7 @@ class SurgeryCommandTest {
         Component onlyDeny = sent.all().stream()
                 .filter(s -> s.to().equals(patient) && s.message().plain().equals("[Deny]"))
                 .findFirst().orElseThrow().message().component();
-        assertTrue(hasClickCommand(onlyDeny, "/surgery deny"));
+        assertTrue(hasClickCommand(onlyDeny, "/surgery deny " + currentId()));
 
         requests.clear();
         sent.clear();

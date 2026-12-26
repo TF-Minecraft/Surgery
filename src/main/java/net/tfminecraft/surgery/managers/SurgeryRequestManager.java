@@ -14,7 +14,7 @@ import net.tfminecraft.tlibs.character.Characters;
 // ==============================================
 public class SurgeryRequestManager {
 
-    public record Request(CharacterSession surgeonSession, CharacterSession patientSession,
+    public record Request(UUID id, CharacterSession surgeonSession, CharacterSession patientSession,
                           String traitId, long expiresAt) {
         public Request {
             Objects.requireNonNull(surgeonSession, "surgeonSession");
@@ -32,15 +32,17 @@ public class SurgeryRequestManager {
 
     private final Map<UUID, Request> requests = new HashMap<>();
 
-    public void offer(CharacterSession patientSession, CharacterSession surgeonSession,
+    public Request offer(CharacterSession patientSession, CharacterSession surgeonSession,
                       String traitId, long expiresAt) {
         if (patientSession == null || surgeonSession == null) {
-            return;
+            return null;
         }
-        Request request = new Request(surgeonSession, patientSession, traitId, expiresAt);
+        Request request = new Request(UUID.randomUUID(), surgeonSession, patientSession, traitId, expiresAt);
         if (request.isCurrent()) {
             requests.put(patientSession.ref().ownerId(), request);
+            return request;
         }
+        return null;
     }
 
     // ==============================================
@@ -62,8 +64,16 @@ public class SurgeryRequestManager {
     // Removes and returns the patient's request if it has not expired
     // ==============================================
     public Request take(UUID patientId, long now) {
-        Request request = requests.remove(patientId);
-        return request == null || request.expiresAt() < now || !request.isCurrent() ? null : request;
+        return take(patientId, now, null);
+    }
+
+    // Typed replies use the current offer. Buttons can only consume the offer they came from.
+    public Request take(UUID patientId, long now, String expectedId) {
+        Request request = pending(patientId, now);
+        if (request == null || (expectedId != null && !request.id().toString().equals(expectedId))) {
+            return null;
+        }
+        return requests.remove(patientId);
     }
 
     /** Drop only consent involving the ending session; a late end cannot erase a new offer. */

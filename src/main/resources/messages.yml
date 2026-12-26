@@ -67,6 +67,9 @@ request-deny-button:
 request-buttons:
   type: confirm
   text: "{accept}  {deny}"
+request-stale:
+  type: denied
+  text: "<text>This surgery offer is <denied>no longer active</denied>"
 request-none:
   type: denied
   text: "<denied>No offer</denied><bar><text>You have no surgery offer to answer."
