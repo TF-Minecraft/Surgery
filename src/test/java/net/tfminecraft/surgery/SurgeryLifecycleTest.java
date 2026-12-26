@@ -191,13 +191,14 @@ class SurgeryLifecycleTest {
 
     @ParameterizedTest
     @CsvSource({"patient,QUIT,true", "patient,SWITCH,true", "patient,DEATH,false", "patient,SHUTDOWN,false",
-            "surgeon,QUIT,true", "surgeon,SWITCH,true", "surgeon,DEATH,true", "surgeon,SHUTDOWN,false"})
+            "surgeon,QUIT,true", "surgeon,SWITCH,true", "surgeon,DEATH,true", "surgeon,SHUTDOWN,false",
+            "self,QUIT,true", "self,DEATH,false"})
     void sessionEndUsesOutgoingIdentityAndAppliesOnlyTheAllowedPenalty(String participant, Reason reason,
                                                                       boolean penalized) throws Exception {
         SurgeryPlugin plugin = MockBukkit.load(SurgeryPlugin.class);
         plugin.getConfig().set("commands.surgery-failure", "damage %player% 1");
         SurgeryMenuManager menus = manager(plugin);
-        PlayerMock surgeon = readyPlayer(), patient = readyPlayer();
+        PlayerMock surgeon = readyPlayer(), patient = participant.equals("self") ? surgeon : readyPlayer();
         try (MockedStatic<Ailments> ailments = mockStatic(Ailments.class);
              MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
             ailments.when(() -> Ailments.extend(any(), anyString(), anyLong())).thenReturn(1L);

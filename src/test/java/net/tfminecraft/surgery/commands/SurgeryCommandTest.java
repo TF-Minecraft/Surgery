@@ -304,6 +304,24 @@ class SurgeryCommandTest {
         verify(menus, never()).openSurgeryMenu(any(), any(), any());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void selfSurgeryStillRequiresConsent(boolean allowed) {
+        config.set("allow-self-surgery", allowed);
+        bukkit.when(() -> Bukkit.getPlayerExact("Surgeon")).thenReturn(surgeon);
+        ailments.when(() -> Ailments.mostSevere(surgeon)).thenReturn(injury);
+        ailments.when(() -> Ailments.find(surgeon, "leg")).thenReturn(injury);
+
+        run(surgeon, "Surgeon");
+        verify(menus, never()).openSurgeryMenu(any(), any(), any());
+        if (!allowed) {
+            assertSent(surgeon, MessageType.ERROR, "You cannot perform surgery on yourself!");
+            return;
+        }
+        run(surgeon, "accept");
+        verify(menus).openSurgeryMenu(surgeon, surgeon, new HealingInjury("leg", "Broken leg", 7_200_000L));
+    }
+
     @Test
     void acceptingRechecksStateAndInjuryThenOpensTheMatchingProcedure() {
         offerRequest();

@@ -193,7 +193,8 @@ public class SurgeryCommand implements TabExecutor {
             return false;
         }
 
-        if (patient.getUniqueId().equals(surgeon.getUniqueId())) {
+        if (patient.getUniqueId().equals(surgeon.getUniqueId())
+                && !plugin.getConfig().getBoolean("allow-self-surgery", false)) {
             Texts.send(surgeon, MessageType.ERROR, "command-self-surgery");
             return false;
         }

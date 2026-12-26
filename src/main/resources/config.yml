@@ -4,6 +4,9 @@
 # treated. A successful surgery cures the ailment; a failed one makes it take
 # longer to heal.
 
+# Allow solo practice with the usual consent and injury rules.
+allow-self-surgery: false
+
 # Permission needed to operate. The Physician profession upgrade grants it,
 # the same permission that unlocks crafting the surgical tools
 permission: "professions.physician"
